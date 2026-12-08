@@ -14,10 +14,7 @@ object TerminalReport:
       body += ""
       input.analysis.warnings.foreach(w => body += s"  note  ${Ansi.dim(w, options.color)}")
     if findings.isEmpty then body += "" += "  No findings above the current threshold."
-    findings.zipWithIndex.foreach { case (finding, index) =>
-      body += ""
-      body ++= renderFinding(index + 1, finding, options)
-    }
+    body ++= findingsSection(findings, options)
     if input.plans.nonEmpty then
       body += ""
       body ++= renderPlans(input.plans, options)
@@ -58,6 +55,10 @@ object TerminalReport:
     lines += ""
     lines ++= renderFix(finding.fix, options)
     lines.result()
+
+  /** The numbered finding blocks; the diff view reuses them. */
+  def findingsSection(findings: Vector[Finding], options: RenderOptions): Vector[String] =
+    findings.zipWithIndex.flatMap { case (finding, index) => Vector("") ++ renderFinding(index + 1, finding, options) }
 
   private def renderFix(fix: SuggestedFix, options: RenderOptions): Vector[String] =
     val lines = Vector.newBuilder[String]

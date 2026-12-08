@@ -106,7 +106,8 @@ object Main:
           color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
           width = terminalWidth(env)
         )
-        val rendered = Report.renderDiff(DiffInput(diff, version), args.format, options)
+        val findings = Engine.analyseWindow(diff).findings
+        val rendered = Report.renderDiff(DiffInput(diff, version, findings), args.format, options)
         write(rendered, args.output, out) match
           case Left(message) =>
             err.println(s"pgtop: $message")

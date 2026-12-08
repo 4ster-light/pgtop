@@ -196,3 +196,26 @@ class DiffReportSuite extends munit.FunSuite:
       )
 
     assert(rendered.contains("+ 25 more changed tables"))
+
+  test("window findings are printed before the data sections"):
+    val before = snapshot(morning, indexes = Vector(index("orders", "idx_id", scans = 3)))
+    val after = snapshot(evening, indexes = Vector(index("orders", "idx_id", scans = 3)))
+    val diff = SnapshotDiff.between(before, after)
+    val finding = Finding(
+      rule = "unused-index",
+      severity = Severity.High,
+      title = "Index public.idx_id was not used in the window",
+      subject = "public.idx_id",
+      explanation = "No scans in the window.",
+      evidence = Vector(Evidence("window length", "6h 0m")),
+      fix = SuggestedFix("Drop public.idx_id.", "DROP INDEX CONCURRENTLY IF EXISTS public.idx_id;", Vector.empty),
+      weight = 1
+    )
+
+    val terminal = DiffReport.terminal(DiffInput(diff, "0.1.0", Vector(finding)), RenderOptions(color = false))
+    val markdown = DiffReport.markdown(DiffInput(diff, "0.1.0", Vector(finding)), RenderOptions(color = false))
+
+    assert(terminal.contains("window findings, ranked by severity"))
+    assert(terminal.contains("Index public.idx_id was not used in the window"))
+    assert(terminal.contains("DROP INDEX CONCURRENTLY"))
+    assert(markdown.contains("## 1. [HIGH] Index public.idx_id was not used in the window"))

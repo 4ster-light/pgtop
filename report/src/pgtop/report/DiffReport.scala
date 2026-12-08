@@ -1,6 +1,6 @@
 package pgtop.report
 
-import pgtop.domain.{Format, IndexDelta, SnapshotDiff, StatementDelta, TableDelta}
+import pgtop.domain.{Finding, Format, IndexDelta, SnapshotDiff, StatementDelta, TableDelta}
 
 /** The diff view: two snapshots' counters as deltas and per-hour rates.
   *
@@ -26,6 +26,10 @@ object DiffReport:
               s"${diff.after.cluster.database})",
             options.color
           )}"
+
+    if input.findings.nonEmpty then
+      lines ++= section("window findings, ranked by severity", options)
+      lines ++= TerminalReport.findingsSection(Finding.ranked(input.findings), options)
 
     val tables = movedTables(diff)
     val shownTables = tables.take(math.max(options.limit, 0))
@@ -68,7 +72,10 @@ object DiffReport:
       hiddenNote(statements.length - shownStatements.length, "more moved statements", options)
         .foreach(line => lines += line)
 
-    if tables.isEmpty && untouched.isEmpty && created.isEmpty && removed.isEmpty && statements.isEmpty then
+    val nothingChanged =
+      tables.isEmpty && untouched.isEmpty && created.isEmpty && removed.isEmpty && statements.isEmpty &&
+        input.findings.isEmpty
+    if nothingChanged then
       lines += ""
       lines += "  Nothing changed between the snapshots."
     lines.result().mkString("\n") + "\n"
@@ -86,6 +93,10 @@ object DiffReport:
       lines += ""
       lines +=
         s"> The snapshots come from different databases (`${diff.before.cluster.database}`, `${diff.after.cluster.database}`)."
+
+    if input.findings.nonEmpty then
+      lines += ""
+      lines ++= MarkdownReport.findingsSection(Finding.ranked(input.findings))
 
     val tables = movedTables(diff)
     val shownTables = tables.take(math.max(options.limit, 0))
@@ -165,7 +176,10 @@ object DiffReport:
         lines += row
       }
 
-    if tables.isEmpty && untouched.isEmpty && created.isEmpty && removed.isEmpty && statements.isEmpty then
+    val nothingChanged =
+      tables.isEmpty && untouched.isEmpty && created.isEmpty && removed.isEmpty && statements.isEmpty &&
+        input.findings.isEmpty
+    if nothingChanged then
       lines += ""
       lines += "Nothing changed between the snapshots."
     lines.result().mkString("\n") + "\n"
@@ -179,42 +193,44 @@ object DiffReport:
     ).mkString("  ·  ")
 
   private def terminalTableLine(table: TableDelta): String =
-    if table.appeared then s"    ${table.relation.qualified}  created during the window"
-    else if table.dropped then s"    ${table.relation.qualified}  dropped during the window"
-    else
-      val parts = Vector(
-        table.sequentialScansDelta.map(delta =>
-          s"seq scans ${signedCount(delta)}${rateSuffix(delta, table.sequentialScansPerHour)}"
-        ),
-        table.indexScansDelta.map(delta =>
-          s"idx scans ${signedCount(delta)}${rateSuffix(delta, table.indexScansPerHour)}"
-        ),
-        table.deadTuplesDelta.map(delta =>
-          s"dead tuples ${signedCount(delta)}${rateSuffix(delta, table.deadTuplesPerHour)}"
-        ),
-        table.writesDelta.map(delta => s"writes ${signedCount(delta)}${rateSuffix(delta, table.writesPerHour)}")
-      ).flatten
-      s"    ${table.relation.qualified.padTo(34, ' ')} ${parts.mkString(" · ")}"
+    table match
+      case appeared if appeared.appeared => s"    ${appeared.relation.qualified}  created during the window"
+      case dropped if dropped.dropped => s"    ${dropped.relation.qualified}  dropped during the window"
+      case paired =>
+        val parts = Vector(
+          paired.sequentialScansDelta.map(delta =>
+            s"seq scans ${signedCount(delta)}${rateSuffix(delta, paired.sequentialScansPerHour)}"
+          ),
+          paired.indexScansDelta.map(delta =>
+            s"idx scans ${signedCount(delta)}${rateSuffix(delta, paired.indexScansPerHour)}"
+          ),
+          paired.deadTuplesDelta.map(delta =>
+            s"dead tuples ${signedCount(delta)}${rateSuffix(delta, paired.deadTuplesPerHour)}"
+          ),
+          paired.writesDelta.map(delta => s"writes ${signedCount(delta)}${rateSuffix(delta, paired.writesPerHour)}")
+        ).flatten
+        s"    ${paired.relation.qualified.padTo(34, ' ')} ${parts.mkString(" · ")}"
 
   private def terminalStatementParts(statement: StatementDelta): Vector[String] =
-    if statement.appeared then
-      statement.after.fold(Vector("new in the window"))(after =>
-        Vector(
-          "new in the window",
-          s"${Format.count(after.calls)} calls",
-          s"${Format.milliseconds(after.totalExecMs)} exec"
+    statement match
+      case appeared if appeared.appeared =>
+        appeared.after.fold(Vector("new in the window"))(after =>
+          Vector(
+            "new in the window",
+            s"${Format.count(after.calls)} calls",
+            s"${Format.milliseconds(after.totalExecMs)} exec"
+          )
         )
-      )
-    else if statement.dropped then Vector("gone in the window")
-    else
-      val parts = Vector.newBuilder[String]
-      statement.callsDelta.foreach(delta => parts += s"calls ${signedCount(delta)}")
-      statement.totalExecMsDelta.foreach { delta =>
-        parts += s"exec ${signedMillis(delta)}${execRateSuffix(delta, statement)}"
-      }
-      statement.rowsDelta.filter(_ != 0).foreach(delta => parts += s"rows ${signedCount(delta)}")
-      statement.tempBlocksWrittenDelta.filter(_ != 0).foreach(delta => parts += s"temp ${signedCount(delta)}")
-      parts.result()
+      case dropped if dropped.dropped => Vector("gone in the window")
+      case paired =>
+        val parts = Vector.newBuilder[String]
+        paired.callsDelta.foreach(delta => parts += s"calls ${signedCount(delta)}")
+        paired.totalExecMsDelta.foreach { delta =>
+          parts += s"exec ${signedMillis(delta)}${execRateSuffix(delta, paired)}"
+        }
+        paired.rowsDelta.filter(_ != 0).foreach(delta => parts += s"rows ${signedCount(delta)}")
+        paired.tempBlocksWrittenDelta.filter(_ != 0).foreach(delta => parts += s"temp ${signedCount(delta)}")
+        parts.result()
 
   /** Tables whose counters moved, ranked by their largest per-hour rate. */
   private def movedTables(diff: SnapshotDiff): Vector[TableDelta] =

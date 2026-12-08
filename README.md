@@ -159,6 +159,10 @@ reports:
 - **Objects created or dropped** during the window.
 - **Statements**, ranked by added execution time, with calls, rows and temp
   spill.
+The diff also runs the window rules: `unused-index` and `missing-index` take a
+diff as input. An untouched index and a table whose sequential scans grow
+become findings with the same rule ids as the single-run report, so severity,
+evidence and ranking stay comparable across runs.
 
 A `pg_stat_reset()` between the two captures is detected and flagged, because
 the deltas then undercount; so are mismatched databases. The files are JSON with
@@ -253,7 +257,7 @@ outputs; `nix run .#check` runs the gate.
 
 ```console
 mill lint.check          # scalafmt --test + scalafix --check
-mill __.test             # 88 unit tests: core, collector, heuristics, report, store, cli
+mill __.test             # 97 unit tests: core, collector, heuristics, report, store, cli
 mill itest.test          # 6 integration tests against postgres:17-alpine
 nix run .#check          # the same gate through the flake
 ```
@@ -262,8 +266,8 @@ nix run .#check          # the same gate through the flake
 |-------------------|-------|--------------------------------------------------------------------|
 | `core.test`       | 18    | severity ordering, ranking, formatting, signatures, snapshot diffing |
 | `collector.test`  | 8     | connection URLs, credentials, libpq environment                    |
-| `heuristics.test` | 33    | every rule against fixture snapshots, registry, query shapes       |
-| `report.test`     | 15    | terminal and Markdown rendering, limits, severity, diff view        |
+| `heuristics.test` | 41    | every rule against fixture snapshots, registry, query shapes       |
+| `report.test`     | 16    | terminal and Markdown rendering, limits, severity, diff view        |
 | `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO            |
 | `cli.test`        | 6     | argument parsing for run, save and diff                             |
 | `itest.test`      | 6     | collection, findings, rendering, EXPLAIN, snapshot files, diff CLI  |
@@ -295,13 +299,10 @@ six unit suites and the testcontainers integration test, `lint.yml` runs
 
 ## Roadmap
 
-1. Rule inputs switch from a snapshot to a diff, so `unused-index` becomes
-   "unused for 14 days" and `missing-index` becomes "seq scans growing since the
-   last release".
-2. Prefix-covered duplicate detection.
-3. Fold `--explain` output into the statement findings instead of a separate
+1. Prefix-covered duplicate detection: report `(a)` when `(a, b)` exists.
+2. Fold `--explain` output into the statement findings instead of a separate
    section.
-4. SARIF export so findings annotate a pull request.
+3. SARIF export so findings annotate a pull request.
 
 ## License
 

@@ -12,10 +12,7 @@ object MarkdownReport:
     lines ++= metadata(input.analysis)
     lines += ""
     lines ++= summary(input.analysis)
-    findings.zipWithIndex.foreach { case (finding, index) =>
-      lines += ""
-      lines ++= findingSection(index + 1, finding)
-    }
+    lines ++= findingsSection(findings)
     if input.plans.nonEmpty then
       lines += ""
       lines ++= planSection(input.plans)
@@ -73,6 +70,10 @@ object MarkdownReport:
       lines += ""
       finding.fix.caveats.foreach(caveat => lines += s"- $caveat")
     lines.result()
+
+  /** The numbered finding sections; the diff view reuses them. */
+  def findingsSection(findings: Vector[Finding]): Vector[String] =
+    findings.zipWithIndex.flatMap { case (finding, index) => Vector("") ++ findingSection(index + 1, finding) }
 
   private def planSection(plans: Vector[PlanSummary]): Vector[String] =
     val lines = Vector.newBuilder[String]

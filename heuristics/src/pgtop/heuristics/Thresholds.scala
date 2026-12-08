@@ -14,7 +14,8 @@ final case class Thresholds(
   vacuumDebtHighRatio: Double = 0.30,
   duplicateIndexMinBytes: Long = 0,
   expensiveStatementMinTotalMs: Double = 60_000,
-  expensiveStatementLimit: Int = 5
+  expensiveStatementLimit: Int = 5,
+  scanGrowthMinScans: Long = 100
 )
 
 object Thresholds:
