@@ -33,10 +33,10 @@ final case class DuplicateIndexRule(thresholds: Thresholds) extends Rule:
     )
 
   private def finding(signature: IndexSignature, keeper: IndexStats, duplicate: IndexStats): Finding =
-    val severity =
-      if duplicate.sizeBytes >= 1024L * 1024 * 1024 then Severity.High
-      else if duplicate.sizeBytes >= 100L * 1024 * 1024 then Severity.Medium
-      else Severity.Low
+    val severity = duplicate.sizeBytes match
+      case bytes if bytes >= 1024L * 1024 * 1024 => Severity.High
+      case bytes if bytes >= 100L * 1024 * 1024 => Severity.Medium
+      case _ => Severity.Low
     val includeNote =
       if signature.includeColumns.isEmpty then Vector.empty
       else Vector(s"Both indexes carry INCLUDE (${signature.includeColumns.mkString(", ")}).")

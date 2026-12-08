@@ -22,9 +22,11 @@ object Explainer:
       .filter(isReadOnly)
       .sortBy(statement => -statement.totalExecMs)
       .take(math.max(limit, 0))
+
     val skipped = statements.filter(statement => !isReadOnly(statement)).take(limit).map { statement =>
       s"skipped EXPLAIN for query ${statement.queryId}: only read-only statements are explained"
     }
+
     if candidates.isEmpty then ExplainOutcome(Vector.empty, skipped)
     else
       Try {
@@ -37,9 +39,11 @@ object Explainer:
           ExplainOutcome(summaries, skipped ++ failures)
         }
       }.getOrElse(ExplainOutcome(Vector.empty, skipped :+ "could not open a connection to run EXPLAIN"))
+
   private def explainWith(connection: Connection, statement: StatementStats): Either[String, PlanSummary] =
     val label = StatementLabelFor(statement)
     val sql = s"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${trimSemicolon(statement.query)}"
+
     Try {
       Using.resource(connection.createStatement()) { jdbcStatement =>
         Using.resource(jdbcStatement.executeQuery(sql)) { rs =>

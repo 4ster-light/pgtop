@@ -19,28 +19,27 @@ final class JdbcSnapshotCollector(
   statementLimit: Int = 200
 ) extends SnapshotCollector:
 
-  def collect(): Snapshot =
-    Using.resource(openConnection()) { connection =>
-      val warnings = Vector.newBuilder[String]
-      val cluster = guarded(warnings, "cluster information")(readCluster(connection))
-        .getOrElse(ClusterInfo.unknown)
-      val statementsAvailable = cluster.pgStatStatementsVersion.isDefined
-      if !statementsAvailable then
-        warnings += "pg_stat_statements is not installed in this database: statement-level rules are skipped"
+  def collect(): Snapshot = Using.resource(openConnection()) { connection =>
+    val warnings = Vector.newBuilder[String]
+    val cluster = guarded(warnings, "cluster information")(readCluster(connection))
+      .getOrElse(ClusterInfo.unknown)
+    val statementsAvailable = cluster.pgStatStatementsVersion.isDefined
+    if !statementsAvailable then
+      warnings += "pg_stat_statements is not installed in this database: statement-level rules are skipped"
 
-      Snapshot(
-        capturedAt = Instant.now(clock),
-        cluster = cluster,
-        tables = guarded(warnings, "pg_stat_user_tables")(readTables(connection)).getOrElse(Vector.empty),
-        indexes = guarded(warnings, "pg_stat_user_indexes")(readIndexes(connection)).getOrElse(Vector.empty),
-        statements =
-          if statementsAvailable then
-            guarded(warnings, "pg_stat_statements")(readStatements(connection)).getOrElse(Vector.empty)
-          else Vector.empty,
-        activity = guarded(warnings, "pg_stat_activity")(readActivity(connection)).getOrElse(Vector.empty),
-        warnings = warnings.result()
-      )
-    }
+    Snapshot(
+      capturedAt = Instant.now(clock),
+      cluster = cluster,
+      tables = guarded(warnings, "pg_stat_user_tables")(readTables(connection)).getOrElse(Vector.empty),
+      indexes = guarded(warnings, "pg_stat_user_indexes")(readIndexes(connection)).getOrElse(Vector.empty),
+      statements =
+        if statementsAvailable then
+          guarded(warnings, "pg_stat_statements")(readStatements(connection)).getOrElse(Vector.empty)
+        else Vector.empty,
+      activity = guarded(warnings, "pg_stat_activity")(readActivity(connection)).getOrElse(Vector.empty),
+      warnings = warnings.result()
+    )
+  }
 
   private def openConnection(): Connection =
     val connection = DriverManager.getConnection(config.jdbcUrl, config.asProperties)

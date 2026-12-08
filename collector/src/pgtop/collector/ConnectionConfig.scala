@@ -19,18 +19,19 @@ final case class ConnectionConfig(
   connectTimeoutSeconds: Int = 10
 ):
   /** The URL without credentials; the driver does not understand `user:pass@host`. */
-  def jdbcUrl: String =
-    url match
-      case Some(raw) => ConnectionConfig.normalise(raw).jdbcUrl
-      case None =>
-        val resolvedHost = host.getOrElse("localhost")
-        val resolvedPort = port.getOrElse(5432)
-        val resolvedDatabase = database.orElse(user).getOrElse("postgres")
-        s"jdbc:postgresql://$resolvedHost:$resolvedPort/$resolvedDatabase"
+  def jdbcUrl: String = url match
+    case Some(raw) => ConnectionConfig.normalise(raw).jdbcUrl
+    case None =>
+      val resolvedHost = host.getOrElse("localhost")
+      val resolvedPort = port.getOrElse(5432)
+      val resolvedDatabase = database.orElse(user).getOrElse("postgres")
+      s"jdbc:postgresql://$resolvedHost:$resolvedPort/$resolvedDatabase"
 
   /** Credentials carried by the URL, if any. Flags and environment win over these. */
-  private def urlCredentials: (Option[String], Option[String]) =
-    url.map(ConnectionConfig.normalise).map(parsed => (parsed.user, parsed.password)).getOrElse((None, None))
+  private def urlCredentials: (Option[String], Option[String]) = url
+    .map(ConnectionConfig.normalise)
+    .map(parsed => (parsed.user, parsed.password))
+    .getOrElse((None, None))
 
   /** Connection properties; the password never appears in `describe`. */
   def properties: Map[String, String] =

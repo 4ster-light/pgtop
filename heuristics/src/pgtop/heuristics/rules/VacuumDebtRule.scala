@@ -18,10 +18,10 @@ final case class VacuumDebtRule(thresholds: Thresholds) extends Rule:
       table.deadTupleRatio >= thresholds.vacuumDebtRatio
 
   private def finding(table: TableStats): Finding =
-    val severity =
-      if table.deadTupleRatio >= thresholds.vacuumDebtHighRatio then Severity.High
-      else if table.deadTuples >= thresholds.vacuumDebtMinDeadTuples * 10 then Severity.High
-      else Severity.Medium
+    val severity = table match
+      case debt if debt.deadTupleRatio >= thresholds.vacuumDebtHighRatio => Severity.High
+      case debt if debt.deadTuples >= thresholds.vacuumDebtMinDeadTuples * 10 => Severity.High
+      case _ => Severity.Medium
     val averageRowBytes = if table.liveTuples > 0 then table.tableBytes / table.liveTuples else 0L
     val deadBytes = averageRowBytes * table.deadTuples
     val evidence = Vector(

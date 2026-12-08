@@ -17,10 +17,10 @@ final case class ExpensiveStatementRule(thresholds: Thresholds) extends Rule:
       .map(statement => finding(statement, totalMs))
 
   private def finding(statement: StatementStats, totalMs: Double): Finding =
-    val severity =
-      if statement.totalExecMs >= 600_000 then Severity.Critical
-      else if statement.totalExecMs >= 120_000 then Severity.High
-      else Severity.Medium
+    val severity = statement.totalExecMs match
+      case millis if millis >= 600_000 => Severity.Critical
+      case millis if millis >= 120_000 => Severity.High
+      case _ => Severity.Medium
     val share = if totalMs > 0 then statement.totalExecMs / totalMs else 0.0
     val evidence = Vector(
       Evidence("total execution time", Format.milliseconds(statement.totalExecMs)),

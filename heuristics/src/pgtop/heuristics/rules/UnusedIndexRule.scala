@@ -19,11 +19,11 @@ final case class UnusedIndexRule(thresholds: Thresholds) extends Rule:
       index.sizeBytes >= thresholds.unusedIndexMinBytes
 
   private def finding(snapshot: Snapshot, index: IndexStats): Finding =
-    val severity =
-      if index.sizeBytes >= 1024L * 1024 * 1024 then Severity.Critical
-      else if index.sizeBytes >= 100L * 1024 * 1024 then Severity.High
-      else if index.sizeBytes >= 10L * 1024 * 1024 then Severity.Medium
-      else Severity.Low
+    val severity = index.sizeBytes match
+      case bytes if bytes >= 1024L * 1024 * 1024 => Severity.Critical
+      case bytes if bytes >= 100L * 1024 * 1024 => Severity.High
+      case bytes if bytes >= 10L * 1024 * 1024 => Severity.Medium
+      case _ => Severity.Low
     val table = snapshot.tableOf(index.relation)
     val evidence = Vector(
       Evidence("index scans", Format.count(index.scans)),

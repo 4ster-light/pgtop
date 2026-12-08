@@ -22,11 +22,11 @@ final case class MissingIndexRule(thresholds: Thresholds) extends Rule:
   private def finding(snapshot: Snapshot, table: TableStats): Finding =
     val candidates = QueryShapes.columnCandidates(table.relation, snapshot.statements)
     val wastedBytes = table.sequentialScans.toDouble * table.totalBytes.toDouble
-    val severity =
-      if wastedBytes >= 100L * 1024 * 1024 * 1024 then Severity.Critical
-      else if wastedBytes >= 10L * 1024 * 1024 * 1024 then Severity.High
-      else if wastedBytes >= 1024L * 1024 * 1024 then Severity.Medium
-      else Severity.Low
+    val severity = wastedBytes match
+      case bytes if bytes >= 100L * 1024 * 1024 * 1024 => Severity.Critical
+      case bytes if bytes >= 10L * 1024 * 1024 * 1024 => Severity.High
+      case bytes if bytes >= 1024L * 1024 * 1024 => Severity.Medium
+      case _ => Severity.Low
     val evidence = Vector(
       Evidence("sequential scans", Format.count(table.sequentialScans)),
       Evidence("index scans", Format.count(table.indexScans)),

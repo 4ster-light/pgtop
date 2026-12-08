@@ -24,9 +24,7 @@ final case class TableDelta(
 
   def writesDelta: Option[Long] = change(_.writes)
 
-  def sequentialScansPerHour: Option[Double] = sequentialScansDelta.flatMap(delta =>
-    Rate.over(window, delta.toDouble)
-  )
+  def sequentialScansPerHour: Option[Double] = sequentialScansDelta.flatMap(delta => Rate.over(window, delta.toDouble))
 
   def indexScansPerHour: Option[Double] = indexScansDelta.flatMap(delta => Rate.over(window, delta.toDouble))
 
@@ -47,7 +45,10 @@ final case class IndexDelta(
   def dropped: Boolean = before.isDefined && after.isEmpty
 
   private def change(pick: IndexStats => Long): Option[Long] =
-    for beforeStats <- before; afterStats <- after yield pick(afterStats) - pick(beforeStats)
+    for
+      beforeStats <- before
+      afterStats <- after
+    yield pick(afterStats) - pick(beforeStats)
 
   def scansDelta: Option[Long] = change(_.scans)
 
@@ -55,7 +56,9 @@ final case class IndexDelta(
 
   /** False when not one scan or tuple read moved during the window. */
   def usedInWindow: Option[Boolean] =
-    for beforeStats <- before; afterStats <- after
+    for
+      beforeStats <- before
+      afterStats <- after
     yield afterStats.scans > beforeStats.scans || afterStats.tuplesRead > beforeStats.tuplesRead
 
   def sizeBytes: Option[Long] = after.map(_.sizeBytes)
@@ -75,12 +78,18 @@ final case class StatementDelta(
   def dropped: Boolean = before.isDefined && after.isEmpty
 
   private def longChange(pick: StatementStats => Long): Option[Long] =
-    for beforeStats <- before; afterStats <- after yield pick(afterStats) - pick(beforeStats)
+    for
+      beforeStats <- before
+      afterStats <- after
+    yield pick(afterStats) - pick(beforeStats)
 
   def callsDelta: Option[Long] = longChange(_.calls)
 
   def totalExecMsDelta: Option[Double] =
-    for beforeStats <- before; afterStats <- after yield afterStats.totalExecMs - beforeStats.totalExecMs
+    for
+      beforeStats <- before
+      afterStats <- after
+    yield afterStats.totalExecMs - beforeStats.totalExecMs
 
   def rowsDelta: Option[Long] = longChange(_.rows)
 

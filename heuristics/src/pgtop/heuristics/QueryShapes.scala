@@ -60,17 +60,15 @@ object QueryShapes:
 
   private def firstFilterColumn(relation: RelationName, statement: StatementStats): Option[String] =
     val text = statement.query.toLowerCase
-    if !mentionsRelation(text, relation) then None
-    else
-      val whereIndex = text.indexOf(" where ")
-      if whereIndex < 0 then None
-      else
+    (mentionsRelation(text, relation), text.indexOf(" where ")) match
+      case (true, whereIndex) if whereIndex >= 0 =>
         val clause = text.substring(whereIndex + " where ".length)
         val bounded = ClauseBoundary.findFirstMatchIn(clause).fold(clause)(m => clause.substring(0, m.start))
         Predicate
           .findAllMatchIn(bounded)
           .map(_.group(1))
           .find(column => !StopWords.contains(column))
+      case _ => None
 
   private def mentionsRelation(loweredQuery: String, relation: RelationName): Boolean =
     val bare = relation.name.toLowerCase
