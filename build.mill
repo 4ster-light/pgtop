@@ -139,6 +139,10 @@ object lint extends Module:
   private val scalafixBinary =
     sys.env.getOrElse("SCALAFIX_BIN", (repositoryRoot / "scripts" / "scalafix").toString)
 
+  /** scalafmt 3.11 is newer than some system packages; bootstrap it through coursier. */
+  private val scalafmtBinary =
+    sys.env.getOrElse("SCALAFMT_BIN", (repositoryRoot / "scripts" / "scalafmt").toString)
+
   /** Both tools run without a classpath: the enabled rules are syntactic. */
   private val scalaVersion = Versions.scala
 
@@ -156,7 +160,8 @@ object lint extends Module:
     val arguments =
       if write then Seq("--config", scalafmtConfig) ++ files
       else Seq("--test", "--config", scalafmtConfig) ++ files
-    val result = os.proc("scalafmt", arguments).call(check = false, stdout = os.Inherit, stderr = os.Inherit)
+    val result =
+      os.proc("bash", scalafmtBinary, arguments).call(check = false, stdout = os.Inherit, stderr = os.Inherit)
     if result.exitCode != 0 then
       if write then throw new RuntimeException("scalafmt failed")
       else throw new RuntimeException("scalafmt found files that need formatting; run `mill lint.fmt`")

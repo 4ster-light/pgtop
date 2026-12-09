@@ -2,4 +2,10 @@
 # scalafmt 3.11.5 understands the Scala 3 syntax this project uses; nixpkgs may
 # ship an older version. Bootstrap the pinned CLI through coursier.
 set -euo pipefail
-exec coursier launch --quiet org.scalameta:scalafmt-cli_2.13:3.11.5 --main-class org.scalafmt.cli.Cli -- "$@"
+coursier_bin="${COURSIER:-}"
+if [ -z "$coursier_bin" ]; then
+  if command -v coursier >/dev/null 2>&1; then coursier_bin=coursier
+  else coursier_bin=cs
+  fi
+fi
+exec "$coursier_bin" launch --quiet org.scalameta:scalafmt-cli_2.13:3.11.5 --main-class org.scalafmt.cli.Cli -- "$@"
