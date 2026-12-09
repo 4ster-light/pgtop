@@ -3,11 +3,13 @@ package pgtop.cli
 import java.io.PrintStream
 import java.nio.file.Path
 import java.sql.SQLException
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 
 import pgtop.collector.SnapshotCollector
-import pgtop.domain.{Analysis, Severity, Snapshot, SnapshotDiff}
+import pgtop.domain.{Finding, Severity, Snapshot, SnapshotDiff}
 import pgtop.explain.{ExplainOutcome, Explainer}
-import pgtop.heuristics.Engine
+import pgtop.heuristics.{DiffRuleRegistry, Engine, RuleRegistry, Thresholds}
 import pgtop.report.{DiffInput, RenderOptions, Report, ReportInput}
 import pgtop.store.SnapshotFile
 
@@ -41,29 +43,53 @@ object Main:
       case Right(Invocation.Diff(before, after, diffArgs)) => compare(before, after, diffArgs, env, out, err)
 
   private def execute(args: Args, env: Map[String, String], out: PrintStream, err: PrintStream): Int =
-    collect(args) match
+    loadThresholds(args) match
       case Left(message) =>
         err.println(s"pgtop: $message")
-        1
-      case Right(snapshot) =>
-        val analysis = Engine.analyse(snapshot)
-        val explainOutcome =
-          if args.explain then Explainer.run(args.connection, snapshot.statements, args.explainLimit)
-          else ExplainOutcome(Vector.empty, Vector.empty)
-        val options = RenderOptions(
-          minSeverity = args.minSeverity,
-          limit = args.limit,
-          color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
-          width = terminalWidth(env)
-        )
-        val rendered = Report.render(ReportInput(analysis, explainOutcome.summaries, version), args.format, options)
-        write(rendered, args.output, out) match
+        2
+      case Right(thresholds) =>
+        collect(args) match
           case Left(message) =>
             err.println(s"pgtop: $message")
             1
-          case Right(()) =>
-            (analysis.warnings ++ explainOutcome.warnings).foreach(warning => err.println(s"pgtop: note: $warning"))
-            gate(analysis, args.failOn)
+          case Right(snapshot) =>
+            val filtered = filterSnapshot(snapshot, args)
+            val registry = RuleRegistry.default(thresholds).only(args.onlyRules).without(args.skipRules)
+            val analysis = Engine.analyse(filtered, registry)
+            val explainOutcome =
+              if args.explain then Explainer.run(args.connection, filtered.statements, args.explainLimit)
+              else ExplainOutcome(Vector.empty, Vector.empty)
+            val options = RenderOptions(
+              minSeverity = args.minSeverity,
+              limit = args.limit,
+              color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
+              width = terminalWidth(env)
+            )
+            val rendered = Report.render(ReportInput(analysis, explainOutcome.summaries, version), args.format, options)
+            write(rendered, args.output, out) match
+              case Left(message) =>
+                err.println(s"pgtop: $message")
+                1
+              case Right(()) =>
+                (analysis.warnings ++ explainOutcome.warnings).foreach(warning => err.println(s"pgtop: note: $warning"))
+                gate(analysis.findings, args.failOn)
+
+  /** Threshold overrides from a properties file, then from `--threshold` flags. */
+  private def loadThresholds(args: Args): Either[String, Thresholds] =
+    val fromFile = args.configFile match
+      case None => Right(Map.empty[String, String])
+      case Some(path) =>
+        try
+          val properties = new java.util.Properties()
+          Using.resource(java.nio.file.Files.newBufferedReader(Path.of(path))) { reader =>
+            properties.load(reader)
+          }
+          Right(properties.stringPropertyNames().asScala.map(key => key -> properties.getProperty(key)).toMap)
+        catch case error: Exception => Left(s"could not read $path: ${error.getMessage}")
+    fromFile.flatMap(values => Thresholds.fromMap(values ++ args.thresholds))
+
+  private def filterSnapshot(snapshot: Snapshot, args: Args): Snapshot =
+    snapshot.filter(args.schemas, args.tables, args.excludeSchemas, args.excludeTables)
 
   /** `pgtop save PATH`: one collection, one JSON file, no report. */
   private def saveSnapshot(args: Args, path: String, out: PrintStream, err: PrintStream): Int =
@@ -96,7 +122,10 @@ object Main:
     (for
       earlier <- SnapshotFile.read(Path.of(before))
       later <- SnapshotFile.read(Path.of(after))
-    yield SnapshotDiff.between(earlier, later)) match
+    yield SnapshotDiff.between(
+      earlier.filter(args.schemas, args.tables, args.excludeSchemas, args.excludeTables),
+      later.filter(args.schemas, args.tables, args.excludeSchemas, args.excludeTables)
+    )) match
       case Left(message) =>
         err.println(s"pgtop: $message")
         1
@@ -106,7 +135,8 @@ object Main:
           color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
           width = terminalWidth(env)
         )
-        val findings = Engine.analyseWindow(diff).findings
+        val registry = DiffRuleRegistry.default().only(args.onlyRules).without(args.skipRules)
+        val findings = Engine.analyseWindow(diff, registry).findings
         val rendered = Report.renderDiff(DiffInput(diff, version, findings), args.format, options)
         write(rendered, args.output, out) match
           case Left(message) =>
@@ -115,7 +145,7 @@ object Main:
           case Right(()) =>
             (diff.before.warnings ++ diff.after.warnings).distinct
               .foreach(warning => err.println(s"pgtop: note: $warning"))
-            0
+            gate(findings, args.failOn)
 
   /** One collection over the configured connection, or the reason it failed. */
   private def collect(args: Args): Either[String, Snapshot] =
@@ -136,9 +166,9 @@ object Main:
         catch case error: java.io.IOException => Left(s"could not write $path: ${error.getMessage}")
 
   /** `--fail-on` turns findings into a CI gate: exit 3 when anything is at least that severe. */
-  private def gate(analysis: Analysis, failOn: Option[Severity]): Int =
+  private[cli] def gate(findings: Vector[Finding], failOn: Option[Severity]): Int =
     failOn match
-      case Some(threshold) if analysis.findings.exists(_.severity.level <= threshold.level) => 3
+      case Some(threshold) if findings.exists(_.severity.level <= threshold.level) => 3
       case _ => 0
 
   /** Piped output and NO_COLOR keep colour off by default; the flags override. */

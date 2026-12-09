@@ -11,7 +11,8 @@ class MissingIndexSuite extends munit.FunSuite:
     sequentialScans = 50_000,
     indexScans = 10,
     liveTuples = 1_000_000,
-    totalBytes = 500L * 1024 * 1024
+    totalBytes = 500L * 1024 * 1024,
+    columns = Vector("id", "customer_id", "status")
   )
 
   test("suggests a ready-to-run CREATE INDEX CONCURRENTLY from the inferred filter column"):

@@ -36,7 +36,6 @@ final class JdbcSnapshotCollector(
         if statementsAvailable then
           guarded(warnings, "pg_stat_statements")(readStatements(connection)).getOrElse(Vector.empty)
         else Vector.empty,
-      activity = guarded(warnings, "pg_stat_activity")(readActivity(connection)).getOrElse(Vector.empty),
       warnings = warnings.result()
     )
   }
@@ -44,7 +43,15 @@ final class JdbcSnapshotCollector(
   private def openConnection(): Connection =
     val connection = DriverManager.getConnection(config.jdbcUrl, config.asProperties)
     connection.setReadOnly(true)
+    applyTimeouts(connection)
     connection
+
+  /** Bounded catalog reads: a huge schema must not hang the run. */
+  private def applyTimeouts(connection: Connection): Unit =
+    Using.resource(connection.createStatement()) { statement =>
+      statement.execute(s"SET statement_timeout = ${config.statementTimeoutMs}")
+      statement.execute(s"SET lock_timeout = ${config.lockTimeoutMs}")
+    }
 
   private def guarded[A](warnings: mutable.Builder[String, Vector[String]], label: String)(
     body: => A
@@ -96,7 +103,8 @@ final class JdbcSnapshotCollector(
       lastAutoanalyze = Rows.instant(rs, "last_autoanalyze"),
       totalBytes = Rows.long(rs, "total_bytes"),
       tableBytes = Rows.long(rs, "table_bytes"),
-      indexesBytes = Rows.long(rs, "indexes_bytes")
+      indexesBytes = Rows.long(rs, "indexes_bytes"),
+      columns = Rows.textArray(rs, "columns")
     )
 
   private def readIndexes(connection: Connection): Vector[IndexStats] =
@@ -159,26 +167,6 @@ final class JdbcSnapshotCollector(
     }
     if columns.contains("total_exec_time") then ("total_exec_time", "mean_exec_time")
     else ("total_time", "mean_time")
-
-  private def readActivity(connection: Connection): Vector[ActivitySample] =
-    query(connection, Sql.activity) { rs =>
-      val rows = Vector.newBuilder[ActivitySample]
-      while rs.next() do rows += activityRow(rs)
-      rows.result()
-    }
-
-  private def activityRow(rs: ResultSet): ActivitySample =
-    ActivitySample(
-      pid = Rows.int(rs, "pid"),
-      user = Rows.text(rs, "usename"),
-      applicationName = Rows.text(rs, "application_name"),
-      state = Rows.text(rs, "state"),
-      waitEventType = Rows.text(rs, "wait_event_type"),
-      waitEvent = Rows.text(rs, "wait_event"),
-      query = Rows.text(rs, "query"),
-      runningFor = Rows.seconds(rs, "running_seconds"),
-      backendType = Rows.text(rs, "backend_type")
-    )
 
   private def query[A](connection: Connection, sql: String)(read: ResultSet => A): A =
     Using.resource(connection.createStatement()) { statement =>

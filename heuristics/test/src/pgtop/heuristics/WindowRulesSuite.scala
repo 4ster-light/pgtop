@@ -49,8 +49,10 @@ class WindowRulesSuite extends munit.FunSuite:
 
   test("scan growth becomes a missing-index finding"):
     val statement = Fixtures.statement("SELECT count(*) FROM orders WHERE status = 'new'", calls = 700)
-    val before = Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000)
-    val after = Fixtures.table("orders", sequentialScans = 1_600, liveTuples = 1_000_000)
+    val before =
+      Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000, columns = Vector("id", "status"))
+    val after =
+      Fixtures.table("orders", sequentialScans = 1_600, liveTuples = 1_000_000, columns = Vector("id", "status"))
     val result = window(
       Fixtures.snapshot(tables = Vector(before), statements = Vector(statement)),
       Fixtures.snapshot(tables = Vector(after), statements = Vector(statement))
@@ -62,8 +64,10 @@ class WindowRulesSuite extends munit.FunSuite:
     assert(result.head.evidence.exists(_.label == "sequential scans in window"))
 
   test("growth below the scan floor stays quiet"):
-    val before = Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000)
-    val after = Fixtures.table("orders", sequentialScans = 1_050, liveTuples = 1_000_000)
+    val before =
+      Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000, columns = Vector("id", "status"))
+    val after =
+      Fixtures.table("orders", sequentialScans = 1_050, liveTuples = 1_000_000, columns = Vector("id", "status"))
 
     assertEquals(
       window(Fixtures.snapshot(tables = Vector(before)), Fixtures.snapshot(tables = Vector(after))),
@@ -71,8 +75,15 @@ class WindowRulesSuite extends munit.FunSuite:
     )
 
   test("index growth absorbs the sequential growth"):
-    val before = Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000)
-    val after = Fixtures.table("orders", sequentialScans = 1_100, indexScans = 500, liveTuples = 1_000_000)
+    val before =
+      Fixtures.table("orders", sequentialScans = 1_000, liveTuples = 1_000_000, columns = Vector("id", "status"))
+    val after = Fixtures.table(
+      "orders",
+      sequentialScans = 1_100,
+      indexScans = 500,
+      liveTuples = 1_000_000,
+      columns = Vector("id", "status")
+    )
 
     assertEquals(
       window(Fixtures.snapshot(tables = Vector(before)), Fixtures.snapshot(tables = Vector(after))),

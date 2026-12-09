@@ -12,6 +12,12 @@ final case class DiffRuleRegistry(rules: Vector[DiffRule]):
   def withRule(rule: DiffRule): DiffRuleRegistry =
     if rules.exists(_.id == rule.id) then this else copy(rules = rules :+ rule)
 
+  def only(ids: Set[String]): DiffRuleRegistry =
+    if ids.isEmpty then this else copy(rules = rules.filter(rule => ids.contains(rule.id)))
+
+  def without(ids: Set[String]): DiffRuleRegistry =
+    if ids.isEmpty then this else copy(rules = rules.filterNot(rule => ids.contains(rule.id)))
+
 object DiffRuleRegistry:
   def default(thresholds: Thresholds = Thresholds.default): DiffRuleRegistry =
     DiffRuleRegistry(

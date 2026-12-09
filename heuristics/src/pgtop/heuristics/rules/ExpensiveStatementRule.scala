@@ -1,6 +1,6 @@
 package pgtop.heuristics.rules
 
-import pgtop.domain.{Evidence, Finding, Format, Severity, Snapshot, StatementStats, SuggestedFix}
+import pgtop.domain.{Evidence, Finding, Format, Severity, Snapshot, StatementLabel, StatementStats, SuggestedFix}
 import pgtop.heuristics.{Rule, Thresholds}
 
 /** The statements that consume the most total execution time. */
@@ -27,7 +27,7 @@ final case class ExpensiveStatementRule(thresholds: Thresholds) extends Rule:
       Evidence("mean execution time", Format.milliseconds(statement.meanExecMs)),
       Evidence("calls", Format.count(statement.calls)),
       Evidence("rows returned", Format.count(statement.rows)),
-      Evidence("share of statement time", Format.percent(share)),
+      Evidence("share of captured statement time", Format.percent(share)),
       Evidence("shared blocks read", Format.count(statement.sharedBlocksRead))
     ) ++
       (if statement.tempBlocksWritten > 0 then
@@ -40,7 +40,7 @@ final case class ExpensiveStatementRule(thresholds: Thresholds) extends Rule:
       subject = StatementLabel.of(statement),
       explanation =
         s"${Format.milliseconds(statement.totalExecMs)} of cumulative execution time over " +
-          s"${Format.count(statement.calls)} calls, ${Format.percent(share)} of all statement time in this database. " +
+          s"${Format.count(statement.calls)} calls, ${Format.percent(share)} of the captured statement time. " +
           s"Mean ${Format.milliseconds(statement.meanExecMs)} per call returning ${Format.count(statement.rows)} rows.",
       evidence = evidence,
       fix = SuggestedFix(
@@ -59,16 +59,3 @@ final case class ExpensiveStatementRule(thresholds: Thresholds) extends Rule:
       ),
       weight = statement.totalExecMs.toLong
     )
-
-/** A short, stable label for a statement, for titles and report subjects. */
-object StatementLabel:
-  private val MaxLength = 80
-
-  def withoutSemicolon(query: String): String =
-    val trimmed = query.trim
-    if trimmed.endsWith(";") then trimmed.dropRight(1) else trimmed
-
-  def of(statement: StatementStats): String =
-    val normalised = statement.normalisedQuery
-    val head = if normalised.length > MaxLength then normalised.take(MaxLength) + "..." else normalised
-    s"$head [${statement.queryId}]"

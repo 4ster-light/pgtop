@@ -46,6 +46,8 @@ index with zero scans costs write throughput, and that an idempotent
 - **Ranked**: critical first, then by the rule's own impact estimate.
 - **Read-only**: only queries the statistics views; `EXPLAIN` runs are opt-in and
   rolled back.
+- **Snapshot files contain query text**: `save` writes the `pg_stat_statements` text it
+  read, so treat a snapshot as sensitive as the database log.
 - **Honest about uncertainty**: when it cannot infer an index column it says so
   and hands you the query that will name it.
 
@@ -85,12 +87,12 @@ A finding looks like this:
 ```console
 nix develop                                  # JDK 21, Mill, scala-cli, scalafmt, scalafix, Postgres
 export DATABASE_URL=postgresql://postgres@localhost:5432/app
-mill cli.run                                 # terminal report
-mill cli.run -f markdown -o report.md        # Markdown export
-mill cli.run -m high --fail-on high          # exits 3 when something is that bad
+mill --no-server cli.run                                 # terminal report
+mill --no-server cli.run -f markdown -o report.md        # Markdown export
+mill --no-server cli.run -m high --fail-on high          # exits 3 when something is that bad
 ```
 
-Without Nix, use a Mill 1.3 installation and JDK 21.
+Without Nix, use a Mill 1.4 installation and JDK 21.
 
 ### Connection
 
@@ -125,6 +127,7 @@ Credentials inside the URL are accepted and moved into driver properties.
 |----------|-------------------------|---------------------------------------------------|
 | Terminal | `-f terminal` (default) | ranked, coloured, one finding at a time           |
 | Markdown | `-f markdown`           | evidence tables and fenced SQL for a ticket or PR |
+| JSON     | `-f json`               | findings and fixes for scripts and CI             |
 
 Colour follows the usual convention: `--color` forces it, `--no-color` disables
 it, and `NO_COLOR` is honoured. Piped output is plain by default.
@@ -201,8 +204,8 @@ lists the offending statements.
 ## Architecture
 
 ```txt
-core/        snapshot, tables, indexes, statements, findings, severity, suggested fixes
-collector/   JDBC reads of pg_stat_statements, pg_stat_user_tables, pg_stat_user_indexes, pg_stat_activity
+core/        snapshot, tables, indexes, statements, findings, severity, suggested fixes, diff selection
+collector/   JDBC reads of pg_stat_statements, pg_stat_user_tables, pg_stat_user_indexes; column names
 heuristics/  pure rules, a registry, query-shape inference
 explain/     optional EXPLAIN (ANALYZE, FORMAT JSON) runner, parsed with circe
 store/       snapshot files: versioned JSON, circe codecs
@@ -257,7 +260,7 @@ outputs; `nix run .#check` runs the gate.
 
 ```console
 mill lint.check          # scalafmt --test + scalafix --check
-mill __.test             # 97 unit tests: core, collector, heuristics, report, store, cli
+bash scripts/test       # 103 unit tests: core, collector, heuristics, explain, report, store, cli
 mill itest.test          # 6 integration tests against postgres:17-alpine
 nix run .#check          # the same gate through the flake
 ```
@@ -267,6 +270,7 @@ nix run .#check          # the same gate through the flake
 | `core.test`       | 18    | severity ordering, ranking, formatting, signatures, snapshot diffing |
 | `collector.test`  | 8     | connection URLs, credentials, libpq environment                    |
 | `heuristics.test` | 41    | every rule against fixture snapshots, registry, query shapes       |
+| `explain.test`    | 3     | plan JSON parsing, exclusive node time                              |
 | `report.test`     | 16    | terminal and Markdown rendering, limits, severity, diff view        |
 | `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO            |
 | `cli.test`        | 6     | argument parsing for run, save and diff                             |

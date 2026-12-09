@@ -1,7 +1,7 @@
 package pgtop.heuristics
 
 class QueryShapesSuite extends munit.FunSuite:
-  private val orders = Fixtures.relation("orders")
+  private val orders = Fixtures.table("orders", columns = Vector("id", "customer_id", "status", "created_at"))
 
   test("finds the leading equality column and ranks by calls"):
     val candidates = QueryShapes.columnCandidates(

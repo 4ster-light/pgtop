@@ -15,6 +15,20 @@ object Severity:
   def atLeast(minimum: Severity): Vector[Severity] =
     values.toVector.filter(_.level <= minimum.level).sortBy(_.level)
 
+  /** Reclaimable space: an index or duplicate that costs disk and writes. */
+  def forReclaimableBytes(bytes: Long): Severity = bytes match
+    case value if value >= 1024L * 1024 * 1024 => Severity.Critical
+    case value if value >= 100L * 1024 * 1024 => Severity.High
+    case value if value >= 10L * 1024 * 1024 => Severity.Medium
+    case _ => Severity.Low
+
+  /** Full-table read waste: sequential scans walking a table. */
+  def forScanWasteBytes(bytes: Long): Severity = bytes match
+    case value if value >= 100L * 1024 * 1024 * 1024 => Severity.Critical
+    case value if value >= 10L * 1024 * 1024 * 1024 => Severity.High
+    case value if value >= 1024L * 1024 * 1024 => Severity.Medium
+    case _ => Severity.Low
+
 /** One labelled number that justifies a finding. */
 final case class Evidence(label: String, value: String)
 

@@ -18,15 +18,30 @@ final case class Args(
   colorMode: ColorMode = ColorMode.Auto,
   explain: Boolean = false,
   explainLimit: Int = 3,
-  failOn: Option[Severity] = None
+  failOn: Option[Severity] = None,
+  configFile: Option[String] = None,
+  thresholds: Map[String, String] = Map.empty,
+  onlyRules: Set[String] = Set.empty,
+  skipRules: Set[String] = Set.empty,
+  schemas: Set[String] = Set.empty,
+  excludeSchemas: Set[String] = Set.empty,
+  tables: Set[String] = Set.empty,
+  excludeTables: Set[String] = Set.empty
 )
 
-/** The diff view needs no connection, only presentation flags. */
+/** The diff view needs no connection, only presentation and window filters. */
 final case class DiffArgs(
   format: Format = Format.Terminal,
   output: Option[String] = None,
   limit: Int = 25,
-  colorMode: ColorMode = ColorMode.Auto
+  colorMode: ColorMode = ColorMode.Auto,
+  failOn: Option[Severity] = None,
+  onlyRules: Set[String] = Set.empty,
+  skipRules: Set[String] = Set.empty,
+  schemas: Set[String] = Set.empty,
+  excludeSchemas: Set[String] = Set.empty,
+  tables: Set[String] = Set.empty,
+  excludeTables: Set[String] = Set.empty
 )
 
 /** Parsing the command line, including the built-in help and version entries. */
@@ -60,7 +75,7 @@ object Args:
       |      --sslmode MODE     sslmode passed to the driver (PGSSLMODE)
       |
       |Output:
-      |  -f, --format FORMAT    terminal (default) or markdown
+      |  -f, --format FORMAT    terminal (default), markdown or json
       |  -o, --output PATH      write the report to a file
       |  -n, --limit N          maximum number of findings or rows to print (default 25)
       |  -m, --min-severity S   critical, high, medium, low or info (default info)
@@ -70,6 +85,14 @@ object Args:
       |Analysis:
       |      --explain          run EXPLAIN (ANALYZE) on the most expensive statements
       |      --explain-limit N  how many statements to explain (default 3)
+      |      --config PATH      read threshold overrides from a properties file
+      |      --threshold K=V    override a rule threshold (repeatable)
+      |      --rule ID          run only this rule (repeatable)
+      |      --skip-rule ID     skip this rule (repeatable)
+      |      --schema NAME      analyse only this schema (repeatable)
+      |      --exclude-schema N skip this schema (repeatable)
+      |      --table NAME       analyse only this table (repeatable)
+      |      --exclude-table N  skip this table (repeatable)
       |      --fail-on S        exit with status 3 when a finding at S or worse exists
       |
       |Other:
@@ -95,7 +118,7 @@ object Args:
         }
       case _ => Left("save needs a file path: pgtop save PATH [connection options]")
 
-  /** `pgtop diff BEFORE AFTER`: two paths first, then presentation flags. */
+  /** `pgtop diff BEFORE AFTER`: two paths first, then presentation and window filters. */
   private def parseDiff(rest: Vector[String]): Either[String, Invocation] =
     rest.headOption match
       case Some("-h" | "--help") => Right(Invocation.Help)
@@ -156,10 +179,32 @@ object Args:
     "-m",
     "--min-severity",
     "--explain-limit",
-    "--fail-on"
+    "--fail-on",
+    "--config",
+    "--threshold",
+    "--rule",
+    "--skip-rule",
+    "--schema",
+    "--exclude-schema",
+    "--table",
+    "--exclude-table"
   )
 
-  private val knownDiffOption: Set[String] = Set("-f", "--format", "-o", "--output", "-n", "--limit")
+  private val knownDiffOption: Set[String] = Set(
+    "-f",
+    "--format",
+    "-o",
+    "--output",
+    "-n",
+    "--limit",
+    "--fail-on",
+    "--rule",
+    "--skip-rule",
+    "--schema",
+    "--exclude-schema",
+    "--table",
+    "--exclude-table"
+  )
 
   private def withValue(
     name: String,
@@ -196,7 +241,7 @@ object Args:
       case "-f" | "--format" =>
         Format.parse(value) match
           case Some(format) => loop(rest, args.copy(format = format))
-          case None => Left(s"unknown format: $value (expected terminal or markdown)")
+          case None => Left(s"unknown format: $value (expected terminal, markdown or json)")
       case "-o" | "--output" => loop(rest, args.copy(output = Some(value)))
       case "-n" | "--limit" =>
         value.toIntOption.filter(_ >= 0) match
@@ -214,6 +259,18 @@ object Args:
         Severity.parse(value) match
           case Some(severity) => loop(rest, args.copy(failOn = Some(severity)))
           case None => Left(s"unknown severity: $value")
+      case "--config" => loop(rest, args.copy(configFile = Some(value)))
+      case "--threshold" =>
+        value.split("=", 2).toList match
+          case key :: threshold :: Nil if key.nonEmpty =>
+            loop(rest, args.copy(thresholds = args.thresholds + (key -> threshold)))
+          case _ => Left(s"--threshold needs key=value, got: $value")
+      case "--rule" => loop(rest, args.copy(onlyRules = args.onlyRules + value))
+      case "--skip-rule" => loop(rest, args.copy(skipRules = args.skipRules + value))
+      case "--schema" => loop(rest, args.copy(schemas = args.schemas + value))
+      case "--exclude-schema" => loop(rest, args.copy(excludeSchemas = args.excludeSchemas + value))
+      case "--table" => loop(rest, args.copy(tables = args.tables + value))
+      case "--exclude-table" => loop(rest, args.copy(excludeTables = args.excludeTables + value))
       case other => Left(s"unknown option: $other")
 
   private def applyDiffOption(
@@ -226,10 +283,20 @@ object Args:
       case "-f" | "--format" =>
         Format.parse(value) match
           case Some(format) => diffFlags(rest, args.copy(format = format))
-          case None => Left(s"unknown format: $value (expected terminal or markdown)")
+          case None => Left(s"unknown format: $value (expected terminal, markdown or json)")
       case "-o" | "--output" => diffFlags(rest, args.copy(output = Some(value)))
       case "-n" | "--limit" =>
         value.toIntOption.filter(_ >= 0) match
           case Some(limit) => diffFlags(rest, args.copy(limit = limit))
           case None => Left(s"invalid limit: $value")
+      case "--fail-on" =>
+        Severity.parse(value) match
+          case Some(severity) => diffFlags(rest, args.copy(failOn = Some(severity)))
+          case None => Left(s"unknown severity: $value")
+      case "--rule" => diffFlags(rest, args.copy(onlyRules = args.onlyRules + value))
+      case "--skip-rule" => diffFlags(rest, args.copy(skipRules = args.skipRules + value))
+      case "--schema" => diffFlags(rest, args.copy(schemas = args.schemas + value))
+      case "--exclude-schema" => diffFlags(rest, args.copy(excludeSchemas = args.excludeSchemas + value))
+      case "--table" => diffFlags(rest, args.copy(tables = args.tables + value))
+      case "--exclude-table" => diffFlags(rest, args.copy(excludeTables = args.excludeTables + value))
       case other => Left(s"unknown option for diff: $other")

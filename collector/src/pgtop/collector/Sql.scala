@@ -21,7 +21,11 @@ private[collector] object Sql:
       |       COALESCE(s.n_mod_since_analyze, 0) AS n_mod_since_analyze,
       |       COALESCE(s.n_tup_ins, 0) AS n_tup_ins,
       |       COALESCE(s.n_tup_upd, 0) AS n_tup_upd,
-      |       COALESCE(s.n_tup_del, 0) AS n_tup_del,
+        |       COALESCE(s.n_tup_del, 0) AS n_tup_del,
+        |       COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum)
+        |                   FROM pg_attribute a
+        |                  WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+        |                ARRAY[]::text[]) AS columns,
       |       s.last_vacuum, s.last_autovacuum, s.last_analyze, s.last_autoanalyze,
       |       pg_total_relation_size(c.oid) AS total_bytes,
       |       pg_table_size(c.oid) AS table_bytes,
@@ -81,18 +85,3 @@ private[collector] object Sql:
       |  FROM information_schema.columns
       | WHERE table_name = 'pg_stat_statements'
       |   AND column_name IN ('total_exec_time', 'mean_exec_time')""".stripMargin
-
-  val activity: String =
-    """SELECT pid,
-      |       usename,
-      |       application_name,
-      |       state,
-      |       wait_event_type,
-      |       wait_event,
-      |       left(query, 500) AS query,
-      |       EXTRACT(EPOCH FROM (now() - query_start)) AS running_seconds,
-      |       backend_type
-      |  FROM pg_stat_activity
-      | WHERE backend_type = 'client backend'
-      |   AND pid <> pg_backend_pid()
-      | ORDER BY query_start NULLS LAST""".stripMargin

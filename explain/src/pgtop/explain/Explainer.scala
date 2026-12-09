@@ -4,7 +4,7 @@ import java.sql.{Connection, DriverManager}
 import scala.util.{Try, Using}
 
 import pgtop.collector.ConnectionConfig
-import pgtop.domain.{PlanSummary, StatementStats}
+import pgtop.domain.{PlanSummary, StatementLabel, StatementStats}
 
 /** Plan summaries plus the reasons some statements were not explained. */
 final case class ExplainOutcome(summaries: Vector[PlanSummary], warnings: Vector[String])
@@ -41,7 +41,7 @@ object Explainer:
       }.getOrElse(ExplainOutcome(Vector.empty, skipped :+ "could not open a connection to run EXPLAIN"))
 
   private def explainWith(connection: Connection, statement: StatementStats): Either[String, PlanSummary] =
-    val label = StatementLabelFor(statement)
+    val label = StatementLabel.of(statement)
     val sql = s"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${trimSemicolon(statement.query)}"
 
     Try {
@@ -60,8 +60,3 @@ object Explainer:
   private def trimSemicolon(query: String): String =
     val trimmed = query.trim
     if trimmed.endsWith(";") then trimmed.dropRight(1) else trimmed
-
-  private def StatementLabelFor(statement: StatementStats): String =
-    val normalised = statement.normalisedQuery
-    val head = if normalised.length > 70 then normalised.take(70) + "..." else normalised
-    s"$head [${statement.queryId}]"

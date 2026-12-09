@@ -8,22 +8,15 @@
 
   outputs = inputs:
     inputs.flake-parts.lib.mkFlake {inherit inputs;} {
-      systems = ["x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin"];
+      # Use the systems flake itself exposes, so the list is not repeated here.
+      systems = inputs.nixpkgs.lib.systems.flakeExposed;
 
-      perSystem = {pkgs, lib, ...}: let
+      perSystem = {
+        pkgs,
+        lib,
+        ...
+      }: let
         jdk = pkgs.jdk21_headless;
-
-        # nixpkgs ships scalafix 0.12, whose parser predates the Scala 3
-        # indentation syntax this project is written in. Pin the current CLI.
-        scalafix = pkgs.writeShellApplication {
-          name = "scalafix";
-          runtimeInputs = [pkgs.coursier jdk pkgs.cacert];
-          text = ''
-            export JAVA_HOME=${jdk}
-            exec coursier launch --quiet ch.epfl.scala:scalafix-cli_2.13.16:0.14.3 \
-              --main-class scalafix.cli.Cli -- "$@"
-          '';
-        };
 
         # Source tree without build artefacts, used by the package and the apps.
         projectSource = lib.cleanSourceWith {
@@ -34,7 +27,15 @@
             !(builtins.elem base ["out" ".git" ".bsp" ".bloop" ".metals" "result"]);
         };
 
-        tools = [jdk pkgs.mill pkgs.scalafmt scalafix pkgs.coursier pkgs.git pkgs.cacert];
+        tools = [
+          jdk
+          pkgs.mill
+          pkgs.coursier
+          pkgs.git
+          pkgs.cacert
+          pkgs.alejandra
+          pkgs.actionlint
+        ];
 
         # A launcher that runs the CLI through Mill, keeping the build in the
         # user's cache because a Nix store path is read-only.
@@ -57,15 +58,19 @@
         };
 
         # The quality gate needs Maven Central and none of it can be vendored
-        # without a dependency lock, so it runs from the project tree with the
-        # dev shell toolchain instead of as a sandboxed derivation.
+        # without a dependency lock, so it runs from a writable copy of the
+        # project tree with the dev shell toolchain.
         gate = name: commands:
           pkgs.writeShellApplication {
             inherit name;
             runtimeInputs = tools;
             text = ''
               export JAVA_HOME=${jdk}
-              cd ${projectSource}
+              work="$(mktemp -d)"
+              trap 'rm -rf "$work"' EXIT
+              cp -r ${projectSource}/. "$work"
+              chmod -R u+w "$work"
+              cd "$work"
               ${commands}
             '';
           };
@@ -78,8 +83,9 @@
             echo "pgtop dev shell (JDK 21, Mill $(mill --version 2>/dev/null | tail -1))"
             echo "  mill __.compile        compile everything"
             echo "  mill lint.check        scalafmt --test + scalafix --check"
-              echo "  mill __.test           all unit tests (itest needs Docker)"
+            echo "  bash scripts/test      all unit tests, one module at a time"
             echo "  mill itest.test        integration test against a throwaway Postgres (needs Docker)"
+            echo "  nix fmt                format Nix files"
             echo "  mill cli.run -- --help run the CLI"
           '';
         };
@@ -96,15 +102,10 @@
           };
           check = {
             type = "app";
-              program = "${gate "pgtop-check" ''
-                mill --no-server lint.check
-                mill --no-server core.test
-                mill --no-server collector.test
-                mill --no-server heuristics.test
-                mill --no-server report.test
-                mill --no-server store.test
-                mill --no-server cli.test
-              ''}/bin/pgtop-check";
+            program = "${gate "pgtop-check" ''
+              mill --no-server lint.check
+              bash scripts/test
+            ''}/bin/pgtop-check";
           };
           integration = {
             type = "app";

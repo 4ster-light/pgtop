@@ -9,18 +9,18 @@ nix develop
 ```
 
 The shell provides JDK 21, Mill, scalafmt, scalafix, coursier and PostgreSQL 17.
-Without Nix, install Mill 1.3 and JDK 21.
+Without Nix, install Mill 1.4 and JDK 21.
 
 ## Build and test
 
 ```console
-mill __.compile                       # compile every module
-mill core.test collector.test heuristics.test report.test store.test cli.test
-mill itest.test                       # integration suite; needs Docker
-mill lint.check                       # CI gate: scalafmt --test and scalafix --check
-mill lint.fmt                         # apply formatting
-mill lint.fix                         # apply lint fixes
-mill cli.run -- --help                # run the CLI
+mill --no-server __.compile           # compile every module
+bash scripts/test
+mill --no-server itest.test           # integration suite; needs Docker
+mill --no-server lint.check           # CI gate: scalafmt --test and scalafix --check
+mill --no-server lint.fmt             # apply formatting
+mill --no-server lint.fix             # apply lint fixes
+mill --no-server cli.run -- --help    # run the CLI
 ```
 
 Run `mill lint.check` and the unit suites before you push. Run `mill itest.test`
@@ -67,6 +67,6 @@ Near-term items:
 2. Fold `--explain` output into the statement findings.
 3. SARIF export so findings annotate a pull request.
 
-The final result is one binary. It answers "what is wrong now" from one
-snapshot and "is this regressing" from two. It prints ranked findings with fixes
-you can paste into `psql`. It does not invent numbers.
+The final result is one launcher. It answers "what is wrong now" from one
+snapshot and "is this regressing" from two. The Nix package is a Mill launcher,
+not a single static binary. It prints ranked findings with fixes

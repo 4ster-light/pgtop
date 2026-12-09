@@ -107,7 +107,45 @@ final case class SnapshotDiff(
   tables: Vector[TableDelta],
   indexes: Vector[IndexDelta],
   statements: Vector[StatementDelta]
-)
+):
+  /** Tables whose counters moved, ranked by their largest per-hour rate. */
+  def movedTables: Vector[TableDelta] =
+    tables
+      .filter(table =>
+        table.appeared ||
+          table.dropped ||
+          table.sequentialScansDelta.exists(_ != 0) ||
+          table.indexScansDelta.exists(_ != 0) ||
+          table.deadTuplesDelta.exists(_ != 0) ||
+          table.writesDelta.exists(_ != 0)
+      )
+      .sortBy(table => -largestRate(table))
+
+  /** The largest absolute per-hour movement of any table counter. */
+  def largestRate(table: TableDelta): Double =
+    Seq(
+      table.sequentialScansPerHour,
+      table.indexScansPerHour,
+      table.deadTuplesPerHour,
+      table.writesPerHour
+    ).flatten.map(math.abs).fold(0.0)(math.max)
+
+  /** Valid indexes present on both sides that no scan or tuple read touched. */
+  def untouchedIndexes: Vector[IndexDelta] =
+    indexes
+      .filter(index => index.usedInWindow.contains(false) && index.after.exists(_.isValid))
+      .sortBy(index => -index.sizeBytes.getOrElse(0L))
+
+  /** Statements whose calls or execution time moved, plus the new and the gone. */
+  def movedStatements: Vector[StatementDelta] =
+    statements
+      .filter(statement =>
+        statement.appeared ||
+          statement.dropped ||
+          statement.callsDelta.exists(_ != 0) ||
+          statement.totalExecMsDelta.exists(_ != 0)
+      )
+      .sortBy(statement => -statement.totalExecMsDelta.getOrElse(0.0))
 
 object SnapshotDiff:
   /** Pairs two snapshots by capture time: whichever was taken earlier becomes `before`. */
@@ -134,11 +172,22 @@ object SnapshotDiff:
       StatementDelta(queryId, beforeStatements.get(queryId), afterStatements.get(queryId), window)
     }.sortBy(_.queryId)
 
+    val tablesReset = tables.exists(table =>
+      table.sequentialScansDelta.exists(_ < 0) ||
+        table.indexScansDelta.exists(_ < 0) ||
+        table.deadTuplesDelta.exists(_ < 0) ||
+        table.writesDelta.exists(_ < 0)
+    )
+    val statementsReset = statements.exists(statement =>
+      statement.callsDelta.exists(_ < 0) || statement.totalExecMsDelta.exists(_ < 0)
+    )
+
     SnapshotDiff(
       before = before,
       after = after,
       window = window,
-      countersReset = before.cluster.statisticsResetAt != after.cluster.statisticsResetAt,
+      countersReset =
+        before.cluster.statisticsResetAt != after.cluster.statisticsResetAt || tablesReset || statementsReset,
       databasesDiffer = before.cluster.database != after.cluster.database,
       tables = tables,
       indexes = indexes,

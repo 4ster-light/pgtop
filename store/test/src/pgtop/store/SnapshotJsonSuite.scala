@@ -1,7 +1,7 @@
 package pgtop.store
 
 import java.nio.file.{Files, Path}
-import java.time.{Duration, Instant}
+import java.time.Instant
 
 import pgtop.domain.*
 
@@ -66,19 +66,6 @@ class SnapshotJsonSuite extends munit.FunSuite:
         tempBlocksWritten = 3
       )
     ),
-    activity = Vector(
-      ActivitySample(
-        pid = 4242,
-        user = Some("app"),
-        applicationName = None,
-        state = Some("active"),
-        waitEventType = None,
-        waitEvent = None,
-        query = Some("SELECT 1"),
-        runningFor = Some(Duration.ofMillis(1_500)),
-        backendType = Some("client backend")
-      )
-    ),
     warnings = Vector("pg_stat_statements is not installed in this database")
   )
 
@@ -90,7 +77,7 @@ class SnapshotJsonSuite extends munit.FunSuite:
 
     assertEquals(lines(0), "{")
     assert(lines(1).contains("\"format\" : \"pgtop-snapshot\""), lines(1))
-    assert(lines(2).contains("\"version\" : 1"), lines(2))
+    assert(lines(2).contains("\"version\" : 2"), lines(2))
 
   test("refuses an unknown snapshot format"):
     val text = SnapshotJson.encode(snapshot).replace("\"pgtop-snapshot\"", "\"something-else\"")
@@ -98,9 +85,9 @@ class SnapshotJsonSuite extends munit.FunSuite:
     assert(SnapshotJson.decode(text).left.exists(_.contains("unknown snapshot format")))
 
   test("refuses an unsupported version"):
-    val text = SnapshotJson.encode(snapshot).replaceFirst("\"version\" : 1", "\"version\" : 2")
+    val text = SnapshotJson.encode(snapshot).replaceFirst("\"version\" : 2", "\"version\" : 3")
 
-    assert(SnapshotJson.decode(text).left.exists(_.contains("unsupported snapshot version: 2")))
+    assert(SnapshotJson.decode(text).left.exists(_.contains("unsupported snapshot version: 3")))
 
   test("refuses files that are not JSON or not snapshots"):
     assert(SnapshotJson.decode("nope").left.exists(_.contains("not valid JSON")))

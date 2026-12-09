@@ -15,13 +15,13 @@ concurrency:
 
 jobs:
   check:
-    name: scalafmt and scalafix
+    name: scalafmt, scalafix, nix fmt and actionlint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: cachix/install-nix-action@v30
+      - uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -39,3 +39,9 @@ jobs:
 
       - name: Formatting and linting
         run: nix develop -c mill --no-server lint.check
+
+      - name: Check Nix formatting
+        run: nix fmt -- --check .
+
+      - name: Lint workflows
+        run: nix develop -c actionlint .github/workflows/*.yml

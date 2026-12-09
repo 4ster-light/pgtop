@@ -38,7 +38,8 @@ object Fixtures:
     lastAutovacuum: Option[Instant] = Some(statisticsResetAt),
     lastAnalyze: Option[Instant] = None,
     lastAutoanalyze: Option[Instant] = Some(statisticsResetAt),
-    schema: String = "public"
+    schema: String = "public",
+    columns: Vector[String] = Vector.empty
   ): TableStats =
     TableStats(
       relation = relation(name, schema),
@@ -56,7 +57,8 @@ object Fixtures:
       lastAutoanalyze = lastAutoanalyze,
       totalBytes = totalBytes,
       tableBytes = tableBytes,
-      indexesBytes = indexesBytes
+      indexesBytes = indexesBytes,
+      columns = columns
     )
 
   def index(
@@ -119,7 +121,6 @@ object Fixtures:
     tables: Vector[TableStats] = Vector.empty,
     indexes: Vector[IndexStats] = Vector.empty,
     statements: Vector[StatementStats] = Vector.empty,
-    activity: Vector[ActivitySample] = Vector.empty,
     clusterInfo: ClusterInfo = cluster,
     warnings: Vector[String] = Vector.empty
   ): Snapshot =
@@ -129,6 +130,5 @@ object Fixtures:
       tables = tables,
       indexes = indexes,
       statements = statements,
-      activity = activity,
       warnings = warnings
     )

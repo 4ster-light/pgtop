@@ -36,7 +36,7 @@ class RankingSuite extends munit.FunSuite:
       Vector.empty
     )
 
-    assertEquals(analysis.top(2).findings.map(_.subject), Vector("critical-big", "critical-small"))
+    assertEquals(analysis.ranked.take(2).map(_.subject), Vector("critical-big", "critical-small"))
     assertEquals(analysis.atLeast(Severity.High).findings.map(_.subject).toSet, Set("critical-big", "critical-small"))
 
   private val findings = Vector(

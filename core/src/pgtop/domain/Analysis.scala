@@ -17,15 +17,8 @@ final case class Analysis(
   def worstSeverity: Option[Severity] =
     findings.map(_.severity).minByOption(_.level)
 
-  def worst: Int = worstSeverity.fold(Int.MaxValue)(_.level)
-
   def atLeast(minimum: Severity): Analysis =
     copy(findings = findings.filter(_.severity.level <= minimum.level))
-
-  def top(limit: Int): Analysis =
-    copy(findings = ranked.take(limit.max(0)))
-
-  def isEmpty: Boolean = findings.isEmpty
 
 object Analysis:
   val empty: Analysis = Analysis(ClusterInfo.unknown, Instant.EPOCH, Vector.empty, Vector.empty)

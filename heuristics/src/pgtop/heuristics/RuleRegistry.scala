@@ -12,6 +12,12 @@ final case class RuleRegistry(rules: Vector[Rule]):
   def withRule(rule: Rule): RuleRegistry =
     if rules.exists(_.id == rule.id) then this else copy(rules = rules :+ rule)
 
+  def only(ids: Set[String]): RuleRegistry =
+    if ids.isEmpty then this else copy(rules = rules.filter(rule => ids.contains(rule.id)))
+
+  def without(ids: Set[String]): RuleRegistry =
+    if ids.isEmpty then this else copy(rules = rules.filterNot(rule => ids.contains(rule.id)))
+
 object RuleRegistry:
   def default(thresholds: Thresholds = Thresholds.default): RuleRegistry =
     RuleRegistry(

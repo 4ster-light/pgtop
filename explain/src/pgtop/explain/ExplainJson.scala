@@ -4,16 +4,20 @@ import io.circe.{Json, parser}
 
 import pgtop.domain.PlanSummary
 
-/** Output of `EXPLAIN (ANALYZE, FORMAT JSON)`: one plan per statement. */
+/** One plan node with both its inclusive and its exclusive time.
+  * `selfMs` is what the node spends outside its children; that is the number
+  * that identifies the actual hot spot.
+  */
 private[explain] final case class PlanNode(
   nodeType: String,
   relation: Option[String],
-  actualTotalMs: Double,
+  totalMs: Double,
+  selfMs: Double,
   children: Vector[PlanNode]
 ):
   def selfAndDescendants: Vector[PlanNode] = this +: children.flatMap(_.selfAndDescendants)
 
-  def slowest: PlanNode = selfAndDescendants.maxBy(_.actualTotalMs)
+  def slowest: PlanNode = selfAndDescendants.maxBy(_.selfMs)
 
 private[explain] final case class ExplainedPlan(planningMs: Double, executionMs: Double, root: PlanNode)
 
@@ -32,7 +36,7 @@ private[explain] object ExplainJson:
         executionMs = plan.executionMs,
         slowestNodeType = slowest.nodeType,
         slowestNodeRelation = slowest.relation,
-        slowestNodeMs = slowest.actualTotalMs
+        slowestNodeMs = slowest.selfMs
       )
 
   private def explainedPlan(entry: Json): Either[String, ExplainedPlan] =
@@ -56,15 +60,19 @@ private[explain] object ExplainJson:
       // Parallel nodes report per-worker timings; loops make them comparable.
       val loops = cursor.get[Double]("Actual Loops").getOrElse(1.0).max(1.0)
       val perLoop = cursor.get[Double]("Actual Total Time").getOrElse(0.0)
+      val totalMs = perLoop * loops
+      val children = cursor
+        .downField("Plans")
+        .focus
+        .flatMap(_.asArray)
+        .getOrElse(Vector.empty)
+        .flatMap(child => node(child).toOption)
+      val childTotal = children.map(_.totalMs).sum
       PlanNode(
         nodeType = nodeType,
         relation = cursor.get[String]("Relation Name").toOption,
-        actualTotalMs = perLoop * loops,
-        children = cursor
-          .downField("Plans")
-          .focus
-          .flatMap(_.asArray)
-          .getOrElse(Vector.empty)
-          .flatMap(child => node(child).toOption)
+        totalMs = totalMs,
+        selfMs = (totalMs - childTotal).max(0.0),
+        children = children
       )
     }

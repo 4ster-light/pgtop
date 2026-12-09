@@ -19,9 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: cachix/install-nix-action@v30
+      - uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -38,13 +38,42 @@ jobs:
             mill-${{ runner.os }}-
 
       - name: Unit tests
-        run: |
-          set -euo pipefail
-            for module in core.test collector.test heuristics.test report.test store.test cli.test; do
-            echo "::group::$module"
-            nix develop -c mill --no-server "$module"
-            echo "::endgroup::"
-          done
+        run: nix develop -c bash scripts/test
 
       - name: Integration test
         run: nix develop -c mill --no-server itest.test
+
+  flake:
+    name: flake package and gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Cache Mill and coursier downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/mill
+            ~/.cache/coursier
+          key: flake-${{ runner.os }}-${{ hashFiles('build.mill', 'flake.lock') }}
+          restore-keys: |
+            flake-${{ runner.os }}-
+
+      - name: Build the launcher
+        run: nix build
+
+      - name: Run the flake gate
+        run: nix run .#check
+
+      - name: Check Nix formatting
+        run: nix fmt -- --check .
+
+      - name: Lint workflows
+        run: nix develop -c actionlint .github/workflows/*.yml

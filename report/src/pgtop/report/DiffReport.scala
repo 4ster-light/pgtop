@@ -1,6 +1,6 @@
 package pgtop.report
 
-import pgtop.domain.{Finding, Format, IndexDelta, SnapshotDiff, StatementDelta, TableDelta}
+import pgtop.domain.{Finding, Format, SnapshotDiff, StatementDelta, TableDelta}
 
 /** The diff view: two snapshots' counters as deltas and per-hour rates.
   *
@@ -31,7 +31,7 @@ object DiffReport:
       lines ++= section("window findings, ranked by severity", options)
       lines ++= TerminalReport.findingsSection(Finding.ranked(input.findings), options)
 
-    val tables = movedTables(diff)
+    val tables = diff.movedTables
     val shownTables = tables.take(math.max(options.limit, 0))
     if shownTables.nonEmpty then
       lines ++= section("scan traffic, ranked by growth per hour", options)
@@ -39,7 +39,7 @@ object DiffReport:
       hiddenNote(tables.length - shownTables.length, "more changed tables", options)
         .foreach(line => lines += line)
 
-    val untouched = untouchedIndexes(diff)
+    val untouched = diff.untouchedIndexes
     val shownUntouched = untouched.take(math.max(options.limit, 0))
     if shownUntouched.nonEmpty then
       lines ++= section("indexes untouched in the window", options)
@@ -60,7 +60,7 @@ object DiffReport:
       lines ++= section("dropped during the window", options)
       removed.foreach(line => lines += s"    $line")
 
-    val statements = movedStatements(diff)
+    val statements = diff.movedStatements
     val shownStatements = statements.take(math.max(options.limit, 0))
     if shownStatements.nonEmpty then
       lines ++= section("statements, ranked by added execution time", options)
@@ -98,7 +98,7 @@ object DiffReport:
       lines += ""
       lines ++= MarkdownReport.findingsSection(Finding.ranked(input.findings))
 
-    val tables = movedTables(diff)
+    val tables = diff.movedTables
     val shownTables = tables.take(math.max(options.limit, 0))
     if shownTables.nonEmpty then
       lines += ""
@@ -124,7 +124,7 @@ object DiffReport:
         lines += ""
         lines += s"_+ ${tables.length - shownTables.length} more changed tables not shown._"
 
-    val untouched = untouchedIndexes(diff)
+    val untouched = diff.untouchedIndexes
     val shownUntouched = untouched.take(math.max(options.limit, 0))
     if shownUntouched.nonEmpty then
       lines += ""
@@ -150,7 +150,7 @@ object DiffReport:
       lines += ""
       removed.foreach(line => lines += s"- $line")
 
-    val statements = movedStatements(diff)
+    val statements = diff.movedStatements
     val shownStatements = statements.take(math.max(options.limit, 0))
     if shownStatements.nonEmpty then
       lines += ""
@@ -231,44 +231,6 @@ object DiffReport:
         paired.rowsDelta.filter(_ != 0).foreach(delta => parts += s"rows ${signedCount(delta)}")
         paired.tempBlocksWrittenDelta.filter(_ != 0).foreach(delta => parts += s"temp ${signedCount(delta)}")
         parts.result()
-
-  /** Tables whose counters moved, ranked by their largest per-hour rate. */
-  private def movedTables(diff: SnapshotDiff): Vector[TableDelta] =
-    diff.tables
-      .filter(table =>
-        table.appeared ||
-          table.dropped ||
-          table.sequentialScansDelta.exists(_ != 0) ||
-          table.indexScansDelta.exists(_ != 0) ||
-          table.deadTuplesDelta.exists(_ != 0) ||
-          table.writesDelta.exists(_ != 0)
-      )
-      .sortBy(table => -largestRate(table))
-
-  private def largestRate(table: TableDelta): Double =
-    Seq(
-      table.sequentialScansPerHour,
-      table.indexScansPerHour,
-      table.deadTuplesPerHour,
-      table.writesPerHour
-    ).flatten.map(math.abs).fold(0.0)(math.max)
-
-  /** Valid indexes present on both sides that no scan or tuple read touched. */
-  private def untouchedIndexes(diff: SnapshotDiff): Vector[IndexDelta] =
-    diff.indexes
-      .filter(index => index.usedInWindow.contains(false) && index.after.exists(_.isValid))
-      .sortBy(index => -index.sizeBytes.getOrElse(0L))
-
-  /** Statements whose calls or execution time moved, plus the new and the gone. */
-  private def movedStatements(diff: SnapshotDiff): Vector[StatementDelta] =
-    diff.statements
-      .filter(statement =>
-        statement.appeared ||
-          statement.dropped ||
-          statement.callsDelta.exists(_ != 0) ||
-          statement.totalExecMsDelta.exists(_ != 0)
-      )
-      .sortBy(statement => -statement.totalExecMsDelta.getOrElse(0.0))
 
   private def createdObjects(diff: SnapshotDiff): Vector[String] =
     diff.tables.filter(_.appeared).map(table => s"table ${table.relation.qualified}") ++

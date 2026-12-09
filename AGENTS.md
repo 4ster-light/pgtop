@@ -6,14 +6,14 @@ Instructions for an automated agent that works in this repository.
 
 ```console
 mill --no-server __.compile
-mill --no-server core.test collector.test heuristics.test report.test store.test cli.test
+bash scripts/test
 mill --no-server itest.test           # needs Docker
 mill --no-server lint.check           # CI gate
 mill --no-server lint.fmt             # apply formatting
 mill --no-server lint.fix             # apply lint fixes
 ```
 
-CI runs the six unit suites through `nix develop -c mill --no-server`, then
+CI runs the seven unit suites through `nix develop -c bash scripts/test`, then
 `itest.test`. The `lint.yml` workflow runs `lint.check`.
 
 If Docker is not available, compile the integration suite with
@@ -45,6 +45,7 @@ Near-term:
 2. Fold `--explain` output into the statement findings.
 3. SARIF export so findings annotate a pull request.
 
-The final result is one binary. It answers "what is wrong now" from one
-snapshot and "is this regressing" from two. It prints ranked findings with fixes
+The final result is one launcher. It answers "what is wrong now" from one
+snapshot and "is this regressing" from two. The Nix package is a Mill launcher,
+not a single static binary. It prints ranked findings with fixes
 you can paste into `psql`. It does not invent numbers.

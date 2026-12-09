@@ -77,7 +77,6 @@ class SnapshotDiffSuite extends munit.FunSuite:
       tables = tables,
       indexes = indexes,
       statements = statements,
-      activity = Vector.empty,
       warnings = Vector.empty
     )
 

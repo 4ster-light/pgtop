@@ -126,3 +126,22 @@ class RenderSuite extends munit.FunSuite:
     assert(terminal.contains("Seq Scan on orders"))
     assert(markdown.contains("## Query plans"))
     assert(markdown.contains("Seq Scan on orders"))
+
+  test("golden: the empty markdown report is stable"):
+    val rendered = MarkdownReport.render(ReportInput(Analysis.empty, Vector.empty, "0.1.0"), RenderOptions())
+
+    assertEquals(
+      rendered,
+      """# pgtop report
+        |
+        || | |
+        ||---|---|
+        || Database | `unknown` |
+        || Server | unknown |
+        || Captured | 1970-01-01T00:00:00Z |
+        || pg_stat_statements | not installed |
+        || Statistics reset | never |
+        |
+        |No findings above the current threshold.
+        |""".stripMargin
+    )

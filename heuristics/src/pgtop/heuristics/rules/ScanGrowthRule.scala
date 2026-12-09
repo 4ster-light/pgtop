@@ -23,7 +23,7 @@ final case class ScanGrowthRule(thresholds: Thresholds) extends DiffRule:
 
   private def finding(diff: SnapshotDiff, table: TableDelta): Option[Finding] =
     for after <- table.after yield
-      val candidates = QueryShapes.columnCandidates(after.relation, diff.after.statements)
+      val candidates = QueryShapes.columnCandidates(after, diff.after.statements)
       val sequentialGrowth = table.sequentialScansDelta.getOrElse(0L)
       val indexGrowth = table.indexScansDelta.getOrElse(0L)
       val wastedBytes = sequentialGrowth.toDouble * after.tableBytes.toDouble

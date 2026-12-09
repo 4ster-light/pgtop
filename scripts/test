@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run each unit suite in its own Mill invocation. A combined invocation reports
+# every suite as ignored with zero tests under the local Mill 1.4.1, so the
+# count assertion below is the guard against a silent pass.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+total=0
+for module in core.test collector.test heuristics.test explain.test store.test report.test cli.test; do
+  echo "== $module"
+  output="$(mill --no-server "$module" 2>&1)"
+  printf '%s\n' "$output" | tail -1
+  count="$(printf '%s\n' "$output" | sed -n 's/.*, \([0-9][0-9]*\) total.*/\1/p' | awk '{sum += $1} END {print sum + 0}')"
+  total=$((total + count))
+done
+if [ "$total" -lt 97 ]; then
+  echo "expected at least 97 unit tests, ran $total" >&2
+  exit 1
+fi
+echo "ran $total unit tests"

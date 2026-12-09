@@ -16,7 +16,9 @@ final case class ConnectionConfig(
   password: Option[String] = None,
   sslMode: Option[String] = None,
   applicationName: String = "pgtop",
-  connectTimeoutSeconds: Int = 10
+  connectTimeoutSeconds: Int = 10,
+  statementTimeoutMs: Int = 30_000,
+  lockTimeoutMs: Int = 5_000
 ):
   /** The URL without credentials; the driver does not understand `user:pass@host`. */
   def jdbcUrl: String = url match
