@@ -59,6 +59,8 @@ object TestPostgres:
     "CREATE INDEX idx_orders_customer_id ON public.orders (customer_id)",
     "CREATE INDEX idx_orders_customer_id_dup ON public.orders (customer_id)",
     "CREATE INDEX idx_orders_status_unused ON public.orders (status)",
+    "CREATE INDEX idx_orders_status_created_at ON public.orders (status, created_at)",
+    "CREATE INDEX idx_orders_created_at ON public.orders (created_at)",
     "CREATE TABLE public.events (id bigserial PRIMARY KEY, payload text NOT NULL)",
     "INSERT INTO public.events (payload) SELECT repeat('x', 200) FROM generate_series(1, 20000) g",
     "DELETE FROM public.events WHERE id % 2 = 0",
