@@ -45,6 +45,85 @@ class DomainSuite extends munit.FunSuite:
     assertEquals(IndexSignature.normalise("  LOWER(\"Email\")  "), "lower(email)")
     assertEquals(IndexSignature.normalise("customer_id"), "customer_id")
 
+  private def signature(
+    keyColumns: Vector[String],
+    relation: RelationName = RelationName("public", "orders"),
+    method: String = "btree",
+    unique: Boolean = false,
+    predicate: Option[String] = None,
+    includeColumns: Vector[String] = Vector.empty
+  ): IndexSignature =
+    IndexSignature(
+      relation = relation,
+      method = method,
+      unique = unique,
+      keyColumns = keyColumns,
+      predicate = predicate,
+      includeColumns = includeColumns,
+      shape = ""
+    )
+
+  test("prefix coverage requires a non-empty strict ordered key prefix"):
+    val narrow = signature(keyColumns = Vector("customer_id"))
+    val wide = signature(keyColumns = Vector("customer_id", "created_at"))
+    assert(wide.coversPrefix(narrow))
+    assert(!narrow.coversPrefix(wide))
+    assert(!wide.coversPrefix(wide))
+    assert(!wide.coversPrefix(signature(keyColumns = Vector.empty)))
+    assert(!wide.coversPrefix(signature(keyColumns = Vector("status"))))
+    assert(!signature(keyColumns = Vector("created_at", "customer_id")).coversPrefix(narrow))
+    assert(
+      signature(keyColumns = Vector("LOWER(\"Email\")", "created_at"))
+        .coversPrefix(signature(keyColumns = Vector("lower(email)")))
+    )
+
+  test("prefix coverage excludes unique, non-btree, different relations, predicates and INCLUDE"):
+    val narrow = signature(keyColumns = Vector("a"))
+    val wide = signature(keyColumns = Vector("a", "b"))
+    assert(!wide.copy(unique = true).coversPrefix(narrow))
+    assert(!wide.coversPrefix(narrow.copy(unique = true)))
+    assert(!wide.copy(method = "hash").coversPrefix(narrow.copy(method = "hash")))
+    assert(!wide.copy(method = "gist").coversPrefix(narrow))
+    assert(!wide.copy(relation = RelationName("public", "events")).coversPrefix(narrow))
+    assert(!wide.copy(predicate = Some("status = 'new'")).coversPrefix(narrow))
+    assert(!wide.coversPrefix(narrow.copy(predicate = Some("status = 'new'"))))
+    assert(
+      wide.copy(predicate = Some("status = 'new'")).coversPrefix(narrow.copy(predicate = Some("status = 'new'")))
+    )
+    assert(!wide.copy(includeColumns = Vector("x")).coversPrefix(narrow))
+    assert(wide.copy(includeColumns = Vector("x")).coversPrefix(narrow.copy(includeColumns = Vector("x"))))
+
+  test("prefix coverage compares key modifiers, opclass and collation fail-closed"):
+    val narrow = signature(keyColumns = Vector("created_at"))
+    val wide = signature(keyColumns = Vector("created_at", "customer_id"))
+    assert(wide.coversPrefix(narrow))
+    assert(!signature(keyColumns = Vector("created_at DESC", "customer_id")).coversPrefix(narrow))
+    assert(
+      !signature(keyColumns = Vector("created_at DESC NULLS LAST", "customer_id"))
+        .coversPrefix(signature(keyColumns = Vector("created_at DESC")))
+    )
+    assert(
+      signature(keyColumns = Vector("created_at DESC NULLS LAST", "customer_id"))
+        .coversPrefix(signature(keyColumns = Vector("created_at DESC NULLS LAST")))
+    )
+    assert(!signature(keyColumns =
+      Vector("status text_pattern_ops", "created_at")
+    ).coversPrefix(signature(keyColumns = Vector("status"))))
+    assert(
+      signature(keyColumns = Vector("status text_pattern_ops", "created_at"))
+        .coversPrefix(signature(keyColumns = Vector("status text_pattern_ops")))
+    )
+    assert(!signature(keyColumns =
+      Vector("status COLLATE \"C\"", "created_at")
+    ).coversPrefix(signature(keyColumns = Vector("status"))))
+    assert(
+      signature(keyColumns = Vector("status COLLATE \"C\"", "created_at"))
+        .coversPrefix(signature(keyColumns = Vector("status collate c")))
+    )
+    assert(!signature(keyColumns =
+      Vector("lower(status)", "created_at")
+    ).coversPrefix(signature(keyColumns = Vector("status"))))
+
   test("findings sort by severity then by impact"):
     val base = Finding(
       rule = "test",

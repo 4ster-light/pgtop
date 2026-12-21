@@ -60,6 +60,29 @@ class PostgresIntegrationSuite extends munit.FunSuite:
     val duplicate = analysis.findings.filter(_.rule == "duplicate-index")
     assert(duplicate.forall(_.fix.sql.startsWith("DROP INDEX CONCURRENTLY")), duplicate.map(_.fix.sql))
 
+  test("reports prefix-covered indexes but not reordered keys"):
+    val collected = snapshot()
+    val duplicate = Engine
+      .analyse(collected, RuleRegistry.default(testThresholds).only(Set("duplicate-index")))
+      .findings
+    val subjects = duplicate.map(_.subject).toSet
+
+    assert(subjects.contains("public.idx_orders_status_unused"), subjects.toString)
+    val covered =
+      duplicate.find(_.subject == "public.idx_orders_status_unused").getOrElse(fail("prefix finding missing"))
+    assert(
+      covered.evidence.exists(evidence =>
+        evidence.label == "kept" && evidence.value.contains("idx_orders_status_created_at")
+      ),
+      covered.evidence.toString
+    )
+    assert(
+      covered.fix.sql.contains("DROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_status_unused"),
+      covered.fix.sql
+    )
+    assert(!subjects.contains("public.idx_orders_status_created_at"), subjects.toString)
+    assert(!subjects.contains("public.idx_orders_created_at"), subjects.toString)
+
   test("renders the collected snapshot as a terminal and a markdown report"):
     val analysis = Engine.analyse(snapshot(), RuleRegistry.default(testThresholds))
     val input = ReportInput(analysis, Vector.empty, "0.1.0")

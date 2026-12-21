@@ -98,7 +98,26 @@ final case class IndexSignature(
   predicate: Option[String],
   includeColumns: Vector[String],
   shape: String
-)
+):
+  /** True when this wider non-unique btree index strictly extends `other`'s
+    * ordered key prefix and therefore serves every lookup `other` serves.
+    * Predicate, INCLUDE columns and normalized key descriptors (expression,
+    * ordering, null ordering, opclass, collation) must match exactly, so
+    * modifiers fail closed.
+    */
+  def coversPrefix(other: IndexSignature): Boolean =
+    val widerKeys = keyColumns.map(IndexSignature.normalise)
+    val narrowerKeys = other.keyColumns.map(IndexSignature.normalise)
+    relation == other.relation &&
+    method == "btree" &&
+    other.method == "btree" &&
+    !unique &&
+    !other.unique &&
+    predicate == other.predicate &&
+    includeColumns.map(IndexSignature.normalise) == other.includeColumns.map(IndexSignature.normalise) &&
+    narrowerKeys.nonEmpty &&
+    narrowerKeys.length < widerKeys.length &&
+    widerKeys.take(narrowerKeys.length) == narrowerKeys
 
 object IndexSignature:
   /** Collapses the quoting and whitespace differences in `pg_get_indexdef` renderings. */

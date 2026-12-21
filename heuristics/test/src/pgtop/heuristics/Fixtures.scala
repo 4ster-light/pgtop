@@ -77,6 +77,8 @@ object Fixtures:
     schema: String = "public"
   ): IndexStats =
     val columns = keyColumns.mkString(", ")
+    val includeClause =
+      if includeColumns.isEmpty then "" else s" INCLUDE (${includeColumns.mkString(", ")})"
     IndexStats(
       relation = relation(tableName, schema),
       name = IndexName(schema, indexName),
@@ -85,6 +87,7 @@ object Fixtures:
       isPrimary = isPrimary,
       isValid = isValid,
       definition = s"CREATE INDEX $indexName ON $schema.$tableName USING $method ($columns)" +
+        includeClause +
         predicate.fold("")(p => s" WHERE $p"),
       keyColumns = keyColumns,
       includeColumns = includeColumns,

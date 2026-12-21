@@ -53,13 +53,13 @@ index with zero scans costs write throughput, and that an idempotent
 
 ## What it reports
 
-| Rule                  | Looks at                                                            | Severity driven by       | Fix                                                       |
-|-----------------------|---------------------------------------------------------------------|--------------------------|-----------------------------------------------------------|
-| `missing-index`       | tables read mostly by sequential scans                              | rows walked × table size | `CREATE INDEX CONCURRENTLY` on the inferred filter column |
-| `unused-index`        | valid, non-constraint indexes with no scans                         | index size               | `DROP INDEX CONCURRENTLY`                                 |
-| `vacuum-debt`         | dead tuples above a ratio and an absolute floor                     | estimated dead bytes     | `VACUUM (ANALYZE)` + autovacuum thresholds                |
-| `duplicate-index`     | indexes with the same table, method, keys, predicate and uniqueness | reclaimable size         | drop the redundant twin                                   |
-| `expensive-statement` | statements with the largest cumulative time                         | total execution time     | `EXPLAIN (ANALYZE, BUFFERS)` on the real statement        |
+| Rule                  | Looks at                                                                                                                       | Severity driven by       | Fix                                                       |
+|-----------------------|--------------------------------------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------|
+| `missing-index`       | tables read mostly by sequential scans                                                                                         | rows walked × table size | `CREATE INDEX CONCURRENTLY` on the inferred filter column |
+| `unused-index`        | valid, non-constraint indexes with no scans                                                                                    | index size               | `DROP INDEX CONCURRENTLY`                                 |
+| `vacuum-debt`         | dead tuples above a ratio and an absolute floor                                                                                | estimated dead bytes     | `VACUUM (ANALYZE)` + autovacuum thresholds                |
+| `duplicate-index`     | indexes with the same table, method, keys, predicate and uniqueness, or non-unique btree indexes covered by a wider key prefix | reclaimable size         | drop the redundant twin or covered prefix                 |
+| `expensive-statement` | statements with the largest cumulative time                                                                                    | total execution time     | `EXPLAIN (ANALYZE, BUFFERS)` on the real statement        |
 
 A finding looks like this:
 
@@ -186,13 +186,13 @@ Through Mill, the commands are `mill cli.run -- save prod.json …` and
 Thresholds live in `pgtop.heuristics.Thresholds` and default to conservative
 values: a finding that cannot be justified from the snapshot is not printed.
 
-| Rule                  | Fires when                                                         | Default                   |
-|-----------------------|--------------------------------------------------------------------|---------------------------|
-| `missing-index`       | `seq_scan ≥ N`, `n_live_tup ≥ M`, `seq_scan ≥ R × idx_scan`        | 1000 scans, 10K rows, 10× |
-| `unused-index`        | `idx_scan ≤ N`, size ≥ B, not constraint-backed, valid             | 50 scans, 4 MiB           |
-| `vacuum-debt`         | `n_dead_tup ≥ N` and dead ratio ≥ R                                | 1000 tuples, 10%          |
-| `duplicate-index`     | two valid indexes share table, method, keys, predicate, uniqueness | exact match               |
-| `expensive-statement` | cumulative time ≥ T, top K                                         | 60 s, top 5               |
+| Rule                  | Fires when                                                                                                                            | Default                                |
+|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|
+| `missing-index`       | `seq_scan ≥ N`, `n_live_tup ≥ M`, `seq_scan ≥ R × idx_scan`                                                                           | 1000 scans, 10K rows, 10×              |
+| `unused-index`        | `idx_scan ≤ N`, size ≥ B, not constraint-backed, valid                                                                                | 50 scans, 4 MiB                        |
+| `vacuum-debt`         | `n_dead_tup ≥ N` and dead ratio ≥ R                                                                                                   | 1000 tuples, 10%                       |
+| `duplicate-index`     | two valid indexes share table, method, keys, predicate, uniqueness, or a non-unique btree index is a strict key prefix of a wider one | exact or prefix match, valid, size ≥ B |
+| `expensive-statement` | cumulative time ≥ T, top K                                                                                                            | 60 s, top 5                            |
 
 The missing-index rule infers a candidate column by scanning `pg_stat_statements`
 for statements touching the table and reading the shape
@@ -260,24 +260,24 @@ outputs; `nix run .#check` runs the gate.
 
 ```console
 mill lint.check          # scalafmt --test + scalafix --check
-bash scripts/test       # 103 unit tests: core, collector, heuristics, explain, report, store, cli
-mill itest.test          # 6 integration tests against postgres:17-alpine
+bash scripts/test       # 119 unit tests: core, collector, heuristics, explain, report, store, cli
+mill itest.test          # 7 integration tests against postgres:17-alpine
 nix run .#check          # the same gate through the flake
 ```
 
-| Suite             | Tests | Covers                                                             |
-|-------------------|-------|--------------------------------------------------------------------|
-| `core.test`       | 18    | severity ordering, ranking, formatting, signatures, snapshot diffing |
-| `collector.test`  | 8     | connection URLs, credentials, libpq environment                    |
-| `heuristics.test` | 41    | every rule against fixture snapshots, registry, query shapes       |
-| `explain.test`    | 3     | plan JSON parsing, exclusive node time                              |
-| `report.test`     | 16    | terminal and Markdown rendering, limits, severity, diff view        |
-| `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO            |
-| `cli.test`        | 6     | argument parsing for run, save and diff                             |
-| `itest.test`      | 6     | collection, findings, rendering, EXPLAIN, snapshot files, diff CLI  |
+| Suite             | Tests | Covers                                                                                |
+|-------------------|-------|---------------------------------------------------------------------------------------|
+| `core.test`       | 21    | severity ordering, ranking, formatting, signatures, prefix coverage, snapshot diffing |
+| `collector.test`  | 8     | connection URLs, credentials, libpq environment                                       |
+| `heuristics.test` | 53    | every rule against fixture snapshots, registry, query shapes                          |
+| `explain.test`    | 3     | plan JSON parsing, exclusive node time                                                |
+| `report.test`     | 17    | terminal and Markdown rendering, limits, severity, diff view                          |
+| `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO                              |
+| `cli.test`        | 9     | argument parsing for run, save and diff                                               |
+| `itest.test`      | 7     | collection, findings, prefix coverage, rendering, EXPLAIN, snapshot files, diff CLI   |
 
 GitHub Actions runs both gates on every push and pull request: `ci.yml` runs the
-six unit suites and the testcontainers integration test, `lint.yml` runs
+seven unit suites and the testcontainers integration test, `lint.yml` runs
 `mill lint.check`. The badges at the top of this file report their status.
 
 ## Requirements
@@ -294,8 +294,12 @@ six unit suites and the testcontainers integration test, `lint.yml` runs
   `column <op> value` shapes. Anything more elaborate becomes a diagnostic query.
 - Counters are cumulative since the last `pg_stat_reset()`; the report prints the
   reset time so the numbers can be judged.
-- Duplicate detection uses exact signature equality, not prefix coverage: `(a)`
-  and `(a, b)` are not reported as duplicates yet.
+- Prefix coverage is reported only for valid non-unique btree indexes whose
+  relation, predicate, INCLUDE columns and normalized per-column key descriptors
+  (expression, ordering, null ordering, opclass, collation) match. Unique indexes
+  are never reported as prefix-covered; exact unique duplicates remain part of
+  the exact-signature check. Storage parameters and tablespaces are not collected,
+  so verify them before dropping a reported index if the two differ.
 - `EXPLAIN` needs literal statements; parameterised queries are skipped and noted.
 - `pgtop diff` pairs statements by `queryid`: the same statement text run by
   different users merges into one entry, and a table dropped and recreated
@@ -303,10 +307,9 @@ six unit suites and the testcontainers integration test, `lint.yml` runs
 
 ## Roadmap
 
-1. Prefix-covered duplicate detection: report `(a)` when `(a, b)` exists.
-2. Fold `--explain` output into the statement findings instead of a separate
+1. Fold `--explain` output into the statement findings instead of a separate
    section.
-3. SARIF export so findings annotate a pull request.
+2. SARIF export so findings annotate a pull request.
 
 ## License
 
