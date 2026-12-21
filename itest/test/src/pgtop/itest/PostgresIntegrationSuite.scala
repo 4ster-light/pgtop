@@ -10,7 +10,7 @@ import pgtop.cli.Main
 import pgtop.collector.SnapshotCollector
 import pgtop.domain.Snapshot
 import pgtop.heuristics.{Engine, RuleRegistry, Thresholds}
-import pgtop.report.{RenderOptions, Report, ReportInput, Format}
+import pgtop.report.{Format, RenderOptions, Report, ReportInput, RuleDescriptor, SarifSource}
 import pgtop.store.SnapshotFile
 
 class PostgresIntegrationSuite extends munit.FunSuite:
@@ -83,18 +83,35 @@ class PostgresIntegrationSuite extends munit.FunSuite:
     assert(!subjects.contains("public.idx_orders_status_created_at"), subjects.toString)
     assert(!subjects.contains("public.idx_orders_created_at"), subjects.toString)
 
-  test("renders the collected snapshot as a terminal and a markdown report"):
-    val analysis = Engine.analyse(snapshot(), RuleRegistry.default(testThresholds))
-    val input = ReportInput(analysis, "0.1.0")
+  test("renders the collected snapshot as terminal, markdown and sarif reports"):
+    val registry = RuleRegistry.default(testThresholds)
+    val analysis = Engine.analyse(snapshot(), registry)
+    val descriptors = registry.rules.map(rule => RuleDescriptor(rule.id, rule.description))
+    val input = ReportInput(analysis, "0.1.0", descriptors)
 
     val terminal = Report.render(input, Format.Terminal, RenderOptions(color = false))
     val markdown = Report.render(input, Format.Markdown, RenderOptions(color = false))
+    val sarif = Report.render(input, Format.Sarif, RenderOptions(color = false))
 
     assert(terminal.contains("pgtop 0.1.0"))
     assert(terminal.contains("database pgtop"))
     assert(terminal.contains("CREATE INDEX CONCURRENTLY") || terminal.contains("DROP INDEX CONCURRENTLY"))
     assert(markdown.startsWith("# pgtop report"))
     assert(markdown.contains("```sql"))
+    assert(sarif.contains("\"version\": \"2.1.0\""), sarif)
+    assert(sarif.contains("\"ruleId\": \"duplicate-index\""), sarif)
+    assert(sarif.contains("\"logicalLocations\""), sarif)
+    assert(!sarif.contains("\"physicalLocation\""), sarif)
+    assert(!sarif.contains("\"artifactLocation\""), sarif)
+    val mapped = Report.render(
+      input,
+      Format.Sarif,
+      RenderOptions(color = false, sarifSource = Some(SarifSource("db/schema.sql", Some(7))))
+    )
+    assert(mapped.contains("\"physicalLocation\""), mapped)
+    assert(mapped.contains("\"logicalLocations\""), mapped)
+    assert(mapped.contains("\"uri\": \"db/schema.sql\""), mapped)
+    assert(mapped.contains("\"startLine\": 7"), mapped)
 
   test("the explain runner returns a parsed plan for a read-only statement"):
     val collected = snapshot()

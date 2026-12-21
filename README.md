@@ -21,6 +21,7 @@ suggested SQL can be pasted into `psql`.
 - [What it reports](#what-it-reports)
 - [Quick start](#quick-start)
 - [Output formats](#output-formats)
+- [SARIF export](#sarif-export)
 - [Snapshots and diffing](#snapshots-and-diffing)
 - [How the rules decide](#how-the-rules-decide)
 - [Architecture](#architecture)
@@ -29,7 +30,6 @@ suggested SQL can be pasted into `psql`.
 - [Quality gates](#quality-gates)
 - [Requirements](#requirements)
 - [Limitations](#limitations)
-- [Roadmap](#roadmap)
 - [License](#license)
 
 ## Why
@@ -128,13 +128,14 @@ Credentials inside the URL are accepted and moved into driver properties.
 | Terminal | `-f terminal` (default) | ranked, coloured, one finding at a time                   |
 | Markdown | `-f markdown`           | evidence tables and fenced SQL for a ticket or PR         |
 | JSON     | `-f json`               | findings with attached plans and fixes for scripts and CI |
+| SARIF    | `-f sarif`              | SARIF 2.1.0 findings, logical locations, optional source mapping |
 
 Colour follows the usual convention: `--color` forces it, `--no-color` disables
 it, and `NO_COLOR` is honoured. Piped output is plain by default.
 
 `--explain` additionally runs `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on the
 most expensive statements and attaches each parsed plan summary to the matching
-`expensive-statement` finding in terminal, Markdown and JSON output. Plans are
+`expensive-statement` finding in terminal, Markdown, JSON and SARIF output. Plans are
 live measurements from a rolled-back transaction, not snapshot evidence. If an
 explained statement has no matching finding, pgtop prints a note on stderr
 instead of a separate section. Only read-only statements are explained, inside a
@@ -164,6 +165,94 @@ Moving plans from the former top-level `"plans"` array into findings is a
 breaking change to the JSON report shape: scripts consuming it should pin or
 check the `"version"` field (the tool version, currently `0.1.0`) before
 upgrading.
+
+## SARIF export
+
+`-f sarif` emits a deterministic SARIF 2.1.0 document for single-run and diff
+findings:
+
+```console
+pgtop -f sarif -o pgtop.sarif
+pgtop -f sarif --sarif-source db/schema.sql --sarif-line 12 -o pgtop.sarif
+pgtop diff prod.json prod2.json -f sarif -o regression.sarif
+```
+
+The document uses the SARIF 2.1.0 schema
+(`https://json.schemastore.org/sarif-2.1.0.json`) and one run whose driver is
+`pgtop` at the current tool version. Active rule ids and descriptions come from
+the rule registry; rules are deduplicated and sorted by id, and every result
+carries `ruleId` and its matching `ruleIndex`. Unknown finding rules fall back to
+id-only rule metadata.
+
+| pgtop severity    | SARIF `level` |
+|-------------------|---------------|
+| `critical`, `high` | `error`       |
+| `medium`           | `warning`     |
+| `low`, `info`      | `note`        |
+
+The original label stays in `properties.severity`; each result also carries
+`weight`, `subject`, `evidence`, and `fix` (`summary`, `sql`, `caveats`) in
+`properties`. Attached `--explain` plans appear under `properties.plan` with the
+same live-plan caveat as the other formats. Run properties describe the mode:
+single runs record `mode`, `database`, `capturedAt`, `minSeverity`, `limit`, and
+`warnings`; diff runs record `mode`, `from`, `to`, `window`, `countersReset`,
+`databasesDiffer`, `beforeDatabase`, `afterDatabase`, `limit`, and distinct
+`warnings`. Single-run SARIF honours `--min-severity` and inherits the default
+`--limit` cap of 25 like the other single-run formats. Diff mode emits the window
+findings only, in ranked order up to `--limit`. The effective `limit` is
+recorded in run properties in both modes.
+
+Output is deterministic: fields have a fixed order, rules are sorted by id,
+results stay in ranked order, numbers are locale-independent, colour and width
+are ignored, and no wall-clock timestamp is added. `partialFingerprints` carries
+`pgtop/v1`, the SHA-256 of `rule + NUL + database + NUL + subject` in UTF-8
+(diff uses the after snapshot's database), so the same rule and subject
+correlate across runs without depending on severity or evidence.
+
+Results always carry logical database locations: each has one `location`
+containing `logicalLocations` with `name`, `fullyQualifiedName`
+(`database/subject`), and `kind` (`table`, `index`, `statement`, or `object` for
+unknown rules). Those `kind` values are pgtop extensions outside SARIF's
+recommended logical-location vocabulary; SARIF 2.1.0 permits any string there.
+
+Snapshots contain no source file or line mapping, so by default pgtop never
+fabricates `physicalLocation`, `artifactLocation`, or `region`. Opt in with
+`--sarif-source PATH` (and optionally `--sarif-line N`, 1-based) for single-run
+or diff SARIF. `PATH` must be a repo-relative URI path; each result then keeps
+`logicalLocations` and gains a `physicalLocation` with `artifactLocation.uri` and,
+when a line is supplied, `region.startLine`. Every result shares that explicit
+mapping because snapshots do not carry per-object source locations. Without
+`--sarif-source`, results stay logical-only and lack the file locations that
+inline pull-request annotations require, so pgtop does not claim GitHub
+pull-request annotations for that mode.
+
+Fixes stay runnable: the SQL is in `properties.fix.sql` and the fenced SQL,
+summary, and caveats are in `message.markdown` (with a plain-text version in
+`message.text`). SARIF's `fixes`/`artifactChanges` describe source-file edits
+and are intentionally omitted because database SQL has no source artifact to
+change.
+
+To upload the report in GitHub Actions, grant `security-events: write` and
+`contents: read` and use the code scanning upload action. Supply
+`--sarif-source` with a repository-relative path when you want GitHub to have a
+`physicalLocation` for inline pull-request annotations. The repository CI has no
+database or snapshot, so it does not upload a report itself:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+
+steps:
+  - name: Generate SARIF
+    run: pgtop -f sarif --sarif-source db/schema.sql --sarif-line 1 -o pgtop.sarif
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+  - name: Upload SARIF
+    uses: github/codeql-action/upload-sarif@v3
+    with:
+      sarif_file: pgtop.sarif
+```
 
 ## Snapshots and diffing
 
@@ -237,7 +326,7 @@ collector/   JDBC reads of pg_stat_statements, pg_stat_user_tables, pg_stat_user
 heuristics/  pure rules, a registry, query-shape inference
 explain/     optional EXPLAIN (ANALYZE, FORMAT JSON) runner, parsed with circe
 store/       snapshot files: versioned JSON, circe codecs
-report/      terminal, Markdown and JSON rendering
+report/      terminal, Markdown, JSON and SARIF rendering
 cli/         argument parsing, wiring, exit codes
 itest/       integration test against a throwaway PostgreSQL
 ```
@@ -288,7 +377,7 @@ outputs; `nix run .#check` runs the gate.
 
 ```console
 mill lint.check          # scalafmt --test + scalafix --check
-bash scripts/test       # 128 unit tests: core, collector, heuristics, explain, report, store, cli
+bash scripts/test       # 146 unit tests: core, collector, heuristics, explain, report, store, cli
 mill itest.test          # 8 integration tests against postgres:17-alpine
 nix run .#check          # the same gate through the flake
 ```
@@ -299,9 +388,9 @@ nix run .#check          # the same gate through the flake
 | `collector.test`  | 8     | connection URLs, credentials, libpq environment                                                        |
 | `heuristics.test` | 53    | every rule against fixture snapshots, registry, query shapes                                           |
 | `explain.test`    | 3     | plan JSON parsing, exclusive node time                                                                 |
-| `report.test`     | 24    | terminal, Markdown and JSON rendering, attached plans, limits, severity, diff view                     |
+| `report.test`     | 38    | terminal, Markdown, JSON and SARIF rendering, attached plans, limits, severity, diff view               |
 | `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO                                               |
-| `cli.test`        | 9     | argument parsing for run, save and diff                                                                |
+| `cli.test`        | 13    | argument parsing for run, save and diff, including SARIF                                                |
 | `itest.test`      | 8     | collection, findings, prefix coverage, rendering, EXPLAIN, snapshot files, diff CLI                    |
 
 GitHub Actions runs both gates on every push and pull request: `ci.yml` runs the
@@ -332,10 +421,6 @@ seven unit suites and the testcontainers integration test, `lint.yml` runs
 - `pgtop diff` pairs statements by `queryid`: the same statement text run by
   different users merges into one entry, and a table dropped and recreated
   under its old name restarts its counters.
-
-## Roadmap
-
-1. SARIF export so findings annotate a pull request.
 
 ## License
 

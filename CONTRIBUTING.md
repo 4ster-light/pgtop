@@ -59,14 +59,9 @@ def window(value: Duration): String = value.toSeconds match
   (`commit.gpgsign = true`).
 - Do not mix unrelated changes in one commit.
 
-## Roadmap
-
-Near-term items:
-
-1. Prefix-covered duplicate detection: report `(a)` when `(a, b)` exists.
-2. Fold `--explain` output into the statement findings.
-3. SARIF export so findings annotate a pull request.
+## Direction
 
 The final result is one launcher. It answers "what is wrong now" from one
 snapshot and "is this regressing" from two. The Nix package is a Mill launcher,
-not a single static binary. It prints ranked findings with fixes
+not a single static binary. It prints ranked findings with fixes you can paste
+into `psql`. It does not invent numbers.
