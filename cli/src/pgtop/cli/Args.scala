@@ -26,7 +26,9 @@ final case class Args(
   schemas: Set[String] = Set.empty,
   excludeSchemas: Set[String] = Set.empty,
   tables: Set[String] = Set.empty,
-  excludeTables: Set[String] = Set.empty
+  excludeTables: Set[String] = Set.empty,
+  sarifSource: Option[String] = None,
+  sarifLine: Option[Int] = None
 )
 
 /** The diff view needs no connection, only presentation and window filters. */
@@ -41,7 +43,9 @@ final case class DiffArgs(
   schemas: Set[String] = Set.empty,
   excludeSchemas: Set[String] = Set.empty,
   tables: Set[String] = Set.empty,
-  excludeTables: Set[String] = Set.empty
+  excludeTables: Set[String] = Set.empty,
+  sarifSource: Option[String] = None,
+  sarifLine: Option[Int] = None
 )
 
 /** Parsing the command line, including the built-in help and version entries. */
@@ -75,10 +79,12 @@ object Args:
       |      --sslmode MODE     sslmode passed to the driver (PGSSLMODE)
       |
       |Output:
-      |  -f, --format FORMAT    terminal (default), markdown or json
+      |  -f, --format FORMAT    terminal (default), markdown, json or sarif
       |  -o, --output PATH      write the report to a file
       |  -n, --limit N          maximum number of findings or rows to print (default 25)
       |  -m, --min-severity S   critical, high, medium, low or info (default info)
+      |      --sarif-source URI use this repo-relative path for SARIF physicalLocation
+      |      --sarif-line N     1-based start line for --sarif-source (optional)
       |      --color            always emit ANSI colours
       |      --no-color         never emit ANSI colours (also honoured: NO_COLOR)
       |
@@ -131,7 +137,10 @@ object Args:
 
   private def loop(remaining: List[String], args: Args): Either[String, Invocation] =
     remaining match
-      case Nil => Right(Invocation.Run(args))
+      case Nil =>
+        validateSarifLine(args.sarifSource, args.sarifLine) match
+          case Some(error) => Left(error)
+          case None => Right(Invocation.Run(args))
       case ("-h" | "--help") :: _ => Right(Invocation.Help)
       case ("-V" | "--version") :: _ => Right(Invocation.Version)
       case "--color" :: rest => loop(rest, args.copy(colorMode = ColorMode.Always))
@@ -146,7 +155,10 @@ object Args:
 
   private def diffFlags(remaining: List[String], args: DiffArgs): Either[String, DiffArgs] =
     remaining match
-      case Nil => Right(args)
+      case Nil =>
+        validateSarifLine(args.sarifSource, args.sarifLine) match
+          case Some(error) => Left(error)
+          case None => Right(args)
       case "--color" :: rest => diffFlags(rest, args.copy(colorMode = ColorMode.Always))
       case "--no-color" :: rest => diffFlags(rest, args.copy(colorMode = ColorMode.Never))
       case flag :: rest =>
@@ -187,7 +199,9 @@ object Args:
     "--schema",
     "--exclude-schema",
     "--table",
-    "--exclude-table"
+    "--exclude-table",
+    "--sarif-source",
+    "--sarif-line"
   )
 
   private val knownDiffOption: Set[String] = Set(
@@ -203,7 +217,9 @@ object Args:
     "--schema",
     "--exclude-schema",
     "--table",
-    "--exclude-table"
+    "--exclude-table",
+    "--sarif-source",
+    "--sarif-line"
   )
 
   private def withValue(
@@ -220,6 +236,23 @@ object Args:
           case (None, value :: tail) => Right((value, tail))
           case (None, Nil) => Left(s"$name needs a value")
       )
+
+  private def validateSarifSource(value: String): Either[String, String] =
+    val segments = value.split("/", -1).toVector
+    val invalid =
+      value.isEmpty ||
+        value.exists(_.isWhitespace) ||
+        value.startsWith("/") ||
+        value.contains("\\") ||
+        value.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*") ||
+        segments.exists(segment => segment.isEmpty || segment == "." || segment == "..")
+    if invalid then Left(s"invalid --sarif-source: $value (expected a repo-relative URI path)")
+    else Right(value)
+
+  private def validateSarifLine(source: Option[String], line: Option[Int]): Option[String] =
+    line match
+      case Some(_) if source.isEmpty => Some("--sarif-line needs --sarif-source")
+      case _ => None
 
   private def applyOption(
     name: String,
@@ -241,7 +274,7 @@ object Args:
       case "-f" | "--format" =>
         Format.parse(value) match
           case Some(format) => loop(rest, args.copy(format = format))
-          case None => Left(s"unknown format: $value (expected terminal, markdown or json)")
+          case None => Left(s"unknown format: $value (expected terminal, markdown, json or sarif)")
       case "-o" | "--output" => loop(rest, args.copy(output = Some(value)))
       case "-n" | "--limit" =>
         value.toIntOption.filter(_ >= 0) match
@@ -251,6 +284,14 @@ object Args:
         Severity.parse(value) match
           case Some(severity) => loop(rest, args.copy(minSeverity = severity))
           case None => Left(s"unknown severity: $value")
+      case "--sarif-source" =>
+        validateSarifSource(value) match
+          case Left(error) => Left(error)
+          case Right(uri) => loop(rest, args.copy(sarifSource = Some(uri)))
+      case "--sarif-line" =>
+        value.toIntOption.filter(_ > 0) match
+          case Some(line) => loop(rest, args.copy(sarifLine = Some(line)))
+          case None => Left(s"invalid sarif line: $value")
       case "--explain-limit" =>
         value.toIntOption.filter(_ >= 0) match
           case Some(limit) => loop(rest, args.copy(explainLimit = limit))
@@ -283,7 +324,7 @@ object Args:
       case "-f" | "--format" =>
         Format.parse(value) match
           case Some(format) => diffFlags(rest, args.copy(format = format))
-          case None => Left(s"unknown format: $value (expected terminal, markdown or json)")
+          case None => Left(s"unknown format: $value (expected terminal, markdown, json or sarif)")
       case "-o" | "--output" => diffFlags(rest, args.copy(output = Some(value)))
       case "-n" | "--limit" =>
         value.toIntOption.filter(_ >= 0) match
@@ -293,6 +334,14 @@ object Args:
         Severity.parse(value) match
           case Some(severity) => diffFlags(rest, args.copy(failOn = Some(severity)))
           case None => Left(s"unknown severity: $value")
+      case "--sarif-source" =>
+        validateSarifSource(value) match
+          case Left(error) => Left(error)
+          case Right(uri) => diffFlags(rest, args.copy(sarifSource = Some(uri)))
+      case "--sarif-line" =>
+        value.toIntOption.filter(_ > 0) match
+          case Some(line) => diffFlags(rest, args.copy(sarifLine = Some(line)))
+          case None => Left(s"invalid sarif line: $value")
       case "--rule" => diffFlags(rest, args.copy(onlyRules = args.onlyRules + value))
       case "--skip-rule" => diffFlags(rest, args.copy(skipRules = args.skipRules + value))
       case "--schema" => diffFlags(rest, args.copy(schemas = args.schemas + value))

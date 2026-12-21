@@ -2,12 +2,12 @@ package pgtop.report
 
 import pgtop.domain.{Finding, Format}
 
-/** Machine-readable output. The schema is small and stable; it is the step
-  * before SARIF and is meant for scripts, not for people.
+/** Machine-readable output. The schema is small and stable and is meant for
+  * scripts, not for people.
   */
 object JsonReport:
 
-  private val livePlanSource = "live EXPLAIN (ANALYZE), rolled back; not snapshot evidence"
+  private[report] val livePlanSource = "live EXPLAIN (ANALYZE), rolled back; not snapshot evidence"
 
   def render(input: ReportInput, options: RenderOptions): String =
     val findings = TerminalReport.visibleFindings(input.analysis, options)
@@ -103,15 +103,4 @@ object JsonReport:
       )}, "caveats": [$caveats]}$plan
        |    }$comma""".stripMargin
 
-  private def quote(value: String): String =
-    val builder = new StringBuilder("\"")
-    value.foreach {
-      case '"' => builder.append("\\\"")
-      case '\\' => builder.append("\\\\")
-      case '\n' => builder.append("\\n")
-      case '\r' => builder.append("\\r")
-      case '\t' => builder.append("\\t")
-      case character if character < ' ' => builder.append(f"\\u${character.toInt}%04x")
-      case character => builder.append(character)
-    }
-    builder.append('"').toString
+  private def quote(value: String): String = JsonValue.quote(value)

@@ -39,3 +39,101 @@ class ArgsSuite extends munit.FunSuite:
     assertEquals(Args.parse(Vector("save", "-h"), env), Right(Invocation.Help))
     assertEquals(Args.parse(Vector("diff", "-V"), env), Right(Invocation.Version))
     assertEquals(Args.parse(Vector("--help"), env), Right(Invocation.Help))
+
+  test("sarif is accepted for both run and diff"):
+    assertEquals(
+      Args.parse(Vector("-f", "sarif"), env),
+      Right(Invocation.Run(base.copy(format = Format.Sarif)))
+    )
+    assertEquals(
+      Args.parse(Vector("diff", "a.json", "b.json", "-f", "sarif"), env),
+      Right(Invocation.Diff("a.json", "b.json", DiffArgs(format = Format.Sarif)))
+    )
+
+  test("unknown format errors and help mention sarif"):
+    assert(Args.parse(Vector("-f", "xml"), env).left.exists(_.contains("terminal, markdown, json or sarif")))
+    assert(
+      Args
+        .parse(Vector("diff", "a.json", "b.json", "-f", "xml"), env)
+        .left
+        .exists(_.contains("terminal, markdown, json or sarif"))
+    )
+    assert(Args.usage.contains("terminal (default), markdown, json or sarif"))
+
+  test("sarif source mapping flags are accepted for run and diff"):
+    val runArgs = base.copy(
+      format = Format.Sarif,
+      sarifSource = Some("db/schema.sql"),
+      sarifLine = Some(12)
+    )
+    assertEquals(
+      Args.parse(
+        Vector("-f", "sarif", "--sarif-source", "db/schema.sql", "--sarif-line=12"),
+        env
+      ),
+      Right(Invocation.Run(runArgs))
+    )
+    val diffArgs = DiffArgs(
+      format = Format.Sarif,
+      sarifSource = Some("db/schema.sql"),
+      sarifLine = Some(12)
+    )
+    assertEquals(
+      Args.parse(
+        Vector("diff", "a.json", "b.json", "-f", "sarif", "--sarif-source=db/schema.sql", "--sarif-line", "12"),
+        env
+      ),
+      Right(Invocation.Diff("a.json", "b.json", diffArgs))
+    )
+
+  test("sarif source mapping validates paths and orphan lines"):
+    val badPaths = Vector(
+      "/db/schema.sql",
+      "../db/schema.sql",
+      "db/../schema.sql",
+      "db\\schema.sql",
+      "https://example.com/schema.sql",
+      "db/schema.sql ",
+      "db//schema.sql"
+    )
+    badPaths.foreach { path =>
+      assert(
+        Args.parse(Vector("--sarif-source", path), env).left.exists(_.contains("--sarif-source")),
+        path
+      )
+      assert(
+        Args
+          .parse(Vector("diff", "a.json", "b.json", "--sarif-source", path), env)
+          .left
+          .exists(_.contains("--sarif-source")),
+        path
+      )
+    }
+    assert(
+      Args
+        .parse(Vector("--sarif-line", "12"), env)
+        .left
+        .exists(_.contains("--sarif-line needs --sarif-source"))
+    )
+    assert(
+      Args
+        .parse(Vector("diff", "a.json", "b.json", "--sarif-line", "12"), env)
+        .left
+        .exists(_.contains("--sarif-line needs --sarif-source"))
+    )
+    Vector("0", "-1", "abc").foreach { line =>
+      assert(
+        Args
+          .parse(Vector("--sarif-source", "db/schema.sql", "--sarif-line", line), env)
+          .left
+          .exists(_.contains("invalid sarif line")),
+        line
+      )
+      assert(
+        Args
+          .parse(Vector("diff", "a.json", "b.json", "--sarif-source", "db/schema.sql", "--sarif-line", line), env)
+          .left
+          .exists(_.contains("invalid sarif line")),
+        line
+      )
+    }

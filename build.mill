@@ -90,13 +90,17 @@ object store extends PgtopModule:
   object test extends PgtopTests:
     def moduleDeps = Seq(store)
 
-/** Rendering: terminal and Markdown. Pure, does not know JDBC. */
+/** Rendering: terminal, Markdown, JSON and SARIF. Pure, does not know JDBC. */
 object report extends PgtopModule:
   def moduleDeps = Seq(core)
   def mvnDeps = Seq()
 
   object test extends PgtopTests:
     def moduleDeps = Seq(report)
+    def mvnDeps = super.mvnDeps() ++ Seq(
+      mvn"io.circe::circe-parser:${Versions.circe}",
+      mvn"io.circe::circe-core:${Versions.circe}"
+    )
 
 /** Entry point: argument parsing, wiring, exit codes. */
 object cli extends PgtopModule:

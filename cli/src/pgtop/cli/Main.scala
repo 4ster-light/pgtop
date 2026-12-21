@@ -10,7 +10,7 @@ import pgtop.collector.SnapshotCollector
 import pgtop.domain.{Finding, PlanSummary, Severity, Snapshot, SnapshotDiff}
 import pgtop.explain.{ExplainOutcome, Explainer}
 import pgtop.heuristics.{DiffRuleRegistry, Engine, RuleRegistry, Thresholds}
-import pgtop.report.{DiffInput, RenderOptions, Report, ReportInput}
+import pgtop.report.{DiffInput, RenderOptions, Report, ReportInput, RuleDescriptor, SarifSource}
 import pgtop.store.SnapshotFile
 
 /** Command-line entry point: parses arguments, wires the pipeline, chooses an exit code. */
@@ -69,9 +69,11 @@ object Main:
               minSeverity = args.minSeverity,
               limit = args.limit,
               color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
-              width = terminalWidth(env)
+              width = terminalWidth(env),
+              sarifSource = args.sarifSource.map(uri => SarifSource(uri, args.sarifLine))
             )
-            val rendered = Report.render(ReportInput(enrichedAnalysis, version), args.format, options)
+            val descriptors = registry.rules.map(rule => RuleDescriptor(rule.id, rule.description))
+            val rendered = Report.render(ReportInput(enrichedAnalysis, version, descriptors), args.format, options)
             write(rendered, args.output, out) match
               case Left(message) =>
                 err.println(s"pgtop: $message")
@@ -140,11 +142,13 @@ object Main:
         val options = RenderOptions(
           limit = args.limit,
           color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
-          width = terminalWidth(env)
+          width = terminalWidth(env),
+          sarifSource = args.sarifSource.map(uri => SarifSource(uri, args.sarifLine))
         )
         val registry = DiffRuleRegistry.default().only(args.onlyRules).without(args.skipRules)
         val findings = Engine.analyseWindow(diff, registry).findings
-        val rendered = Report.renderDiff(DiffInput(diff, version, findings), args.format, options)
+        val descriptors = registry.rules.map(rule => RuleDescriptor(rule.id, rule.description))
+        val rendered = Report.renderDiff(DiffInput(diff, version, findings, descriptors), args.format, options)
         write(rendered, args.output, out) match
           case Left(message) =>
             err.println(s"pgtop: $message")

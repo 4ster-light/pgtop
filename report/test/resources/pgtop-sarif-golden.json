@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "pgtop",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/4ster-light/pgtop",
+          "rules": [
+            {
+              "id": "expensive-statement",
+              "shortDescription": {
+                "text": "Statements with the largest cumulative execution time"
+              }
+            },
+            {
+              "id": "unused-index",
+              "shortDescription": {
+                "text": "Valid, non-constraint indexes with no or negligible scans"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "unused-index",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Index public.idx_orders_email has not been used\n\nZero scans since the statistics were last reset while occupying 200 MiB.\n\nEvidence:\nindex size: 200.0 MiB\n\nFix: Drop public.idx_orders_email; nothing reads it.\nDROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_email;\n- Counters reset with pg_stat_reset().",
+            "markdown": "### Index public.idx_orders_email has not been used\n\nZero scans since the statistics were last reset while occupying 200 MiB.\n\n**Rule** `unused-index` · **Subject** `public.idx_orders_email`\n\n| Metric | Value |\n|---|---|\n| index size | 200.0 MiB |\n\n**Fix** Drop public.idx_orders_email; nothing reads it.\n\n```sql\nDROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_email;\n```\n\n- Counters reset with pg_stat_reset()."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "name": "public.idx_orders_email",
+                  "fullyQualifiedName": "app/public.idx_orders_email",
+                  "kind": "index"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/schema.sql"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "pgtop/v1": "c79407d01e3d0d618bc8e2eb41c12448312843f848ee23940edd336a83fd13c7"
+          },
+          "properties": {
+            "severity": "high",
+            "weight": 209715200,
+            "subject": "public.idx_orders_email",
+            "evidence": [
+              {
+                "label": "index size",
+                "value": "200.0 MiB"
+              }
+            ],
+            "fix": {
+              "summary": "Drop public.idx_orders_email; nothing reads it.",
+              "sql": "DROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_email;",
+              "caveats": [
+                "Counters reset with pg_stat_reset()."
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "expensive-statement",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Expensive statement: SELECT * FROM orders WHERE customer_id = $1 [42]\n\n812.5 ms of cumulative execution time over 1.2K calls.\n\nEvidence:\ntotal execution time: 812.5 ms\n\nPlan:\nlive EXPLAIN (ANALYZE), rolled back; not snapshot evidence\nExecution: 812.5 ms\nPlanning: 0.4 ms\nSlowest node: Seq Scan on orders at 790.0 ms\n\nFix: Look at the plan before changing anything.\nEXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT * FROM orders WHERE customer_id = $1;\n- EXPLAIN ANALYZE executes the statement.",
+            "markdown": "### Expensive statement: SELECT * FROM orders WHERE customer_id = $1 [42]\n\n812.5 ms of cumulative execution time over 1.2K calls.\n\n**Rule** `expensive-statement` · **Subject** `SELECT * FROM orders WHERE customer_id = $1 [42]`\n\n| Metric | Value |\n|---|---|\n| total execution time | 812.5 ms |\n\n**Plan** — live EXPLAIN (ANALYZE), rolled back; not snapshot evidence.\n\n- Execution: 812.5 ms\n- Planning: 0.4 ms\n- Slowest node: Seq Scan on orders (790.0 ms)\n\n**Fix** Look at the plan before changing anything.\n\n```sql\nEXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT * FROM orders WHERE customer_id = $1;\n```\n\n- EXPLAIN ANALYZE executes the statement."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "name": "SELECT * FROM orders WHERE customer_id = $1 [42]",
+                  "fullyQualifiedName": "app/SELECT * FROM orders WHERE customer_id = $1 [42]",
+                  "kind": "statement"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/schema.sql"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "pgtop/v1": "5c56b9d2eed813d4d97aaf3b945a7af29ea652e83f77cffa042d010a4b49851f"
+          },
+          "properties": {
+            "severity": "high",
+            "weight": 812,
+            "subject": "SELECT * FROM orders WHERE customer_id = $1 [42]",
+            "evidence": [
+              {
+                "label": "total execution time",
+                "value": "812.5 ms"
+              }
+            ],
+            "fix": {
+              "summary": "Look at the plan before changing anything.",
+              "sql": "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT * FROM orders WHERE customer_id = $1;",
+              "caveats": [
+                "EXPLAIN ANALYZE executes the statement."
+              ]
+            },
+            "plan": {
+              "source": "live EXPLAIN (ANALYZE), rolled back; not snapshot evidence",
+              "planningMs": 0.4,
+              "executionMs": 812.5,
+              "slowestNodeType": "Seq Scan",
+              "slowestNodeRelation": "orders",
+              "slowestNodeMs": 790.0
+            }
+          }
+        }
+      ],
+      "properties": {
+        "mode": "snapshot",
+        "database": "app",
+        "capturedAt": "2026-11-13T10:00:00Z",
+        "minSeverity": "info",
+        "limit": 25,
+        "warnings": [
+          "pg_stat_statements is not installed in this database"
+        ]
+      }
+    }
+  ]
+}
