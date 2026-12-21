@@ -83,7 +83,7 @@ object Args:
       |      --no-color         never emit ANSI colours (also honoured: NO_COLOR)
       |
       |Analysis:
-      |      --explain          run EXPLAIN (ANALYZE) on the most expensive statements
+      |      --explain          run EXPLAIN (ANALYZE) and attach plans to matching statement findings
       |      --explain-limit N  how many statements to explain (default 3)
       |      --config PATH      read threshold overrides from a properties file
       |      --threshold K=V    override a rule threshold (repeatable)

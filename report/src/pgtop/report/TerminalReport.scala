@@ -1,6 +1,6 @@
 package pgtop.report
 
-import pgtop.domain.{Analysis, Evidence, Finding, Format, PlanSummary, Severity, SuggestedFix}
+import pgtop.domain.{Analysis, Evidence, Finding, Format, Severity, SuggestedFix}
 
 /** Ranked, colored terminal output. */
 object TerminalReport:
@@ -15,9 +15,6 @@ object TerminalReport:
       input.analysis.warnings.foreach(w => body += s"  note  ${Ansi.dim(w, options.color)}")
     if findings.isEmpty then body += "" += "  No findings above the current threshold."
     body ++= findingsSection(findings, options)
-    if input.plans.nonEmpty then
-      body += ""
-      body ++= renderPlans(input.plans, options)
     body.result().mkString("\n") + "\n"
 
   def visibleFindings(analysis: Analysis, options: RenderOptions): Vector[Finding] =
@@ -52,6 +49,15 @@ object TerminalReport:
       lines += ""
       lines += "      evidence"
       finding.evidence.foreach(e => lines += s"        ${pad(e.label, 26)} ${e.value}")
+    finding.plan.foreach { plan =>
+      val relation = plan.slowestNodeRelation.fold("")(name => s" on $name")
+      lines += ""
+      lines += s"      ${Ansi.bold("plan", options.color)}"
+      lines += s"        ${Ansi.dim("live EXPLAIN (ANALYZE), rolled back; not from the snapshot", options.color)}"
+      lines +=
+        s"        execution ${Format.milliseconds(plan.executionMs)} · planning ${Format.milliseconds(plan.planningMs)}"
+      lines += s"        slowest node ${plan.slowestNodeType}$relation at ${Format.milliseconds(plan.slowestNodeMs)}"
+    }
     lines += ""
     lines ++= renderFix(finding.fix, options)
     lines.result()
@@ -65,19 +71,6 @@ object TerminalReport:
     lines += s"      ${Ansi.bold("fix", options.color)}  ${fix.summary}"
     fix.sql.linesIterator.foreach(line => lines += s"        ${Ansi.dim(line, options.color)}")
     fix.caveats.foreach(caveat => lines += s"        ${Ansi.dim("·", options.color)} $caveat")
-    lines.result()
-
-  private def renderPlans(plans: Vector[PlanSummary], options: RenderOptions): Vector[String] =
-    val lines = Vector.newBuilder[String]
-    lines += s"  ${Ansi.bold("query plans", options.color)}"
-    plans.foreach { plan =>
-      lines += ""
-      lines += s"    ${plan.queryLabel}"
-      lines +=
-        s"      execution ${Format.milliseconds(plan.executionMs)} · planning ${Format.milliseconds(plan.planningMs)}"
-      val relation = plan.slowestNodeRelation.fold("")(name => s" on $name")
-      lines += s"      slowest node ${plan.slowestNodeType}$relation at ${Format.milliseconds(plan.slowestNodeMs)}"
-    }
     lines.result()
 
   private def pad(label: String, width: Int): String =

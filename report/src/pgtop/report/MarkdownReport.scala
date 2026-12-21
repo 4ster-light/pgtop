@@ -1,6 +1,6 @@
 package pgtop.report
 
-import pgtop.domain.{Analysis, Finding, Format, PlanSummary, Severity}
+import pgtop.domain.{Analysis, Finding, Format, Severity}
 
 /** Markdown export: the same advice, suitable for a pull request or a ticket. */
 object MarkdownReport:
@@ -13,9 +13,6 @@ object MarkdownReport:
     lines += ""
     lines ++= summary(input.analysis)
     lines ++= findingsSection(findings)
-    if input.plans.nonEmpty then
-      lines += ""
-      lines ++= planSection(input.plans)
     if input.analysis.warnings.nonEmpty then
       lines += ""
       lines += "## Notes"
@@ -58,6 +55,19 @@ object MarkdownReport:
       lines += "| Metric | Value |"
       lines += "|---|---|"
       finding.evidence.foreach(e => lines += s"| ${e.label} | ${Text.escapeCell(e.value)} |")
+    finding.plan.foreach { plan =>
+      val node = plan.slowestNodeRelation.fold(plan.slowestNodeType)(name => s"${plan.slowestNodeType} on $name")
+      lines += ""
+      lines += "### Plan"
+      lines += ""
+      lines += "Live `EXPLAIN (ANALYZE)`, rolled back; this is not snapshot evidence."
+      lines += ""
+      lines += "| Metric | Value |"
+      lines += "|---|---|"
+      lines += s"| Execution | ${Format.milliseconds(plan.executionMs)} |"
+      lines += s"| Planning | ${Format.milliseconds(plan.planningMs)} |"
+      lines += s"| Slowest node | ${Text.escapeCell(node)} (${Format.milliseconds(plan.slowestNodeMs)}) |"
+    }
     lines += ""
     lines += "### Fix"
     lines += ""
@@ -74,16 +84,3 @@ object MarkdownReport:
   /** The numbered finding sections; the diff view reuses them. */
   def findingsSection(findings: Vector[Finding]): Vector[String] =
     findings.zipWithIndex.flatMap { case (finding, index) => Vector("") ++ findingSection(index + 1, finding) }
-
-  private def planSection(plans: Vector[PlanSummary]): Vector[String] =
-    val lines = Vector.newBuilder[String]
-    lines += "## Query plans"
-    lines += ""
-    lines += "| Query | Execution | Planning | Slowest node |"
-    lines += "|---|---|---|---|"
-    plans.foreach { plan =>
-      val node = plan.slowestNodeRelation.fold(plan.slowestNodeType)(name => s"${plan.slowestNodeType} on $name")
-      lines += s"| `${Text.escapeCell(plan.queryLabel)}` | ${Format.milliseconds(plan.executionMs)} | " +
-        s"${Format.milliseconds(plan.planningMs)} | $node (${Format.milliseconds(plan.slowestNodeMs)}) |"
-    }
-    lines.result()

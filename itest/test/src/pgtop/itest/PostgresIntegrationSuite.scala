@@ -85,7 +85,7 @@ class PostgresIntegrationSuite extends munit.FunSuite:
 
   test("renders the collected snapshot as a terminal and a markdown report"):
     val analysis = Engine.analyse(snapshot(), RuleRegistry.default(testThresholds))
-    val input = ReportInput(analysis, Vector.empty, "0.1.0")
+    val input = ReportInput(analysis, "0.1.0")
 
     val terminal = Report.render(input, Format.Terminal, RenderOptions(color = false))
     val markdown = Report.render(input, Format.Markdown, RenderOptions(color = false))
@@ -105,6 +105,54 @@ class PostgresIntegrationSuite extends munit.FunSuite:
       assert(plan.executionMs >= 0.0, plan.executionMs.toString)
       assert(plan.slowestNodeType.nonEmpty, plan.slowestNodeType)
     }
+
+  test("the CLI renders explain plans inside findings without a separate plans section"):
+    Using.resource(
+      DriverManager.getConnection(
+        TestPostgres.container.getJdbcUrl,
+        TestPostgres.container.getUsername,
+        TestPostgres.container.getPassword
+      )
+    ) { connection =>
+      Using.resource(connection.createStatement())(statement =>
+        statement.execute("SELECT count(*) FROM public.orders")
+      )
+    }
+    Thread.sleep(1_500)
+    val connection = Vector("-u", TestPostgres.container.getJdbcUrl, "--user", TestPostgres.container.getUsername)
+    val env = Map("PGPASSWORD" -> TestPostgres.container.getPassword)
+    val output = ByteArrayOutputStream()
+    val errors = ByteArrayOutputStream()
+    val code = Main.run(
+      connection ++ Vector(
+        "--explain",
+        "--explain-limit",
+        "5",
+        "--threshold",
+        "expensive-statement-min-total-ms=0",
+        "--threshold",
+        "expensive-statement-limit=100",
+        "--rule",
+        "expensive-statement",
+        "--format",
+        "markdown",
+        "--limit",
+        "100",
+        "--no-color"
+      ),
+      env,
+      PrintStream(output),
+      PrintStream(errors)
+    )
+
+    assertEquals(code, 0, errors.toString)
+    val text = output.toString
+    assert(text.contains("### Plan"), text)
+    assert(text.contains("Live `EXPLAIN (ANALYZE)`, rolled back; this is not snapshot evidence."), text)
+    assert(!text.contains("## Query plans"), text)
+    val planAt = text.indexOf("### Plan")
+    val fixAt = text.indexOf("### Fix", planAt)
+    assert(planAt >= 0 && fixAt > planAt, text)
 
   test("saves a snapshot to JSON and reads it back unchanged"):
     val collected = snapshot()

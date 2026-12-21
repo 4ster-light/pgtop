@@ -51,7 +51,9 @@ final case class Finding(
   explanation: String,
   evidence: Vector[Evidence],
   fix: SuggestedFix,
-  weight: Long
+  weight: Long,
+  /** Live `EXPLAIN` summary attached by the CLI; not snapshot evidence and never persisted. */
+  plan: Option[PlanSummary] = None
 ):
   def rankKey: (Int, Long) = (severity.level, -weight)
 
