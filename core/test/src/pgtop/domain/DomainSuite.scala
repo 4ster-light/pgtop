@@ -148,5 +148,52 @@ class DomainSuite extends munit.FunSuite:
     assertEquals(Format.percent(0.6), "60.0%")
     assertEquals(Format.milliseconds(90_000), "1.5 min")
 
+  test("plan summaries attach to the first matching finding and preserve order"):
+    val first = Finding(
+      rule = "expensive-statement",
+      severity = Severity.High,
+      title = "first",
+      subject = "SELECT 1 [1]",
+      explanation = "explanation",
+      evidence = Vector.empty,
+      fix = SuggestedFix("summary", "SELECT 1;", Vector.empty),
+      weight = 1
+    )
+    val middle = first.copy(rule = "vacuum-debt", subject = "public.events")
+    val last = first.copy(subject = "SELECT 2 [2]")
+    val duplicate = first.copy(rule = "other")
+    val firstPlan = PlanSummary("SELECT 1 [1]", 0.4, 10.0, "Seq Scan", Some("orders"), 9.0)
+    val lastPlan = PlanSummary("SELECT 2 [2]", 0.2, 20.0, "Index Scan", None, 19.5)
+    val unmatchedPlan = PlanSummary("SELECT 3 [3]", 0.1, 30.0, "Seq Scan", Some("events"), 29.0)
+
+    val (attached, unmatched) =
+      PlanSummary.attachAll(Vector(first, middle, last, duplicate), Vector(firstPlan, lastPlan, unmatchedPlan))
+
+    assertEquals(attached.map(_.subject), Vector("SELECT 1 [1]", "public.events", "SELECT 2 [2]", "SELECT 1 [1]"))
+    assertEquals(attached.map(_.plan), Vector(Some(firstPlan), None, Some(lastPlan), None))
+    assertEquals(middle.plan, None)
+    assertEquals(unmatched, Vector(unmatchedPlan))
+
+  test("plans with the same query label fill duplicate-subject findings without overwriting"):
+    val first = Finding(
+      rule = "expensive-statement",
+      severity = Severity.High,
+      title = "first",
+      subject = "SELECT 1 [1]",
+      explanation = "explanation",
+      evidence = Vector.empty,
+      fix = SuggestedFix("summary", "SELECT 1;", Vector.empty),
+      weight = 1
+    )
+    val second = first.copy(title = "second")
+    val firstPlan = PlanSummary("SELECT 1 [1]", 0.4, 10.0, "Seq Scan", Some("orders"), 9.0)
+    val secondPlan = PlanSummary("SELECT 1 [1]", 0.3, 20.0, "Index Scan", Some("orders"), 19.0)
+    val extraPlan = PlanSummary("SELECT 1 [1]", 0.2, 30.0, "Bitmap Heap Scan", Some("orders"), 29.0)
+
+    val (attached, unmatched) = PlanSummary.attachAll(Vector(first, second), Vector(firstPlan, secondPlan, extraPlan))
+
+    assertEquals(attached.map(_.plan), Vector(Some(firstPlan), Some(secondPlan)))
+    assertEquals(unmatched, Vector(extraPlan))
+
   test("a suggested fix refuses empty SQL"):
     intercept[IllegalArgumentException](SuggestedFix("summary", "", Vector.empty))

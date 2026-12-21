@@ -1,6 +1,6 @@
 package pgtop.report
 
-import pgtop.domain.{Analysis, Finding, PlanSummary, Severity, SnapshotDiff}
+import pgtop.domain.{Analysis, Finding, Severity, SnapshotDiff}
 
 /** Output formats the CLI can ask for. */
 enum Format:
@@ -14,7 +14,7 @@ object Format:
     case _ => None
 
 /** Everything the renderers need. Rendering depends on nothing else. */
-final case class ReportInput(analysis: Analysis, plans: Vector[PlanSummary], toolVersion: String)
+final case class ReportInput(analysis: Analysis, toolVersion: String)
 
 /** The diff view: two snapshots already paired, plus the window findings worth printing. */
 final case class DiffInput(diff: SnapshotDiff, toolVersion: String, findings: Vector[Finding] = Vector.empty)

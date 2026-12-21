@@ -7,6 +7,8 @@ import pgtop.domain.{Finding, Format}
   */
 object JsonReport:
 
+  private val livePlanSource = "live EXPLAIN (ANALYZE), rolled back; not snapshot evidence"
+
   def render(input: ReportInput, options: RenderOptions): String =
     val findings = TerminalReport.visibleFindings(input.analysis, options)
     val cluster = input.analysis.cluster
@@ -76,6 +78,17 @@ object JsonReport:
       .map(item => s"""{"label": ${quote(item.label)}, "value": ${quote(item.value)}}""")
       .mkString(", ")
     val caveats = finding.fix.caveats.map(quote).mkString(", ")
+    val plan = finding.plan.fold("") { plan =>
+      s""",
+         |      "plan": {
+         |        "source": ${quote(livePlanSource)},
+         |        "planningMs": ${plan.planningMs},
+         |        "executionMs": ${plan.executionMs},
+         |        "slowestNodeType": ${quote(plan.slowestNodeType)},
+         |        "slowestNodeRelation": ${plan.slowestNodeRelation.fold("null")(quote)},
+         |        "slowestNodeMs": ${plan.slowestNodeMs}
+         |      }""".stripMargin
+    }
     val comma = if last then "" else ","
     s"""    {
        |      "rule": ${quote(finding.rule)},
@@ -85,7 +98,9 @@ object JsonReport:
        |      "explanation": ${quote(finding.explanation)},
        |      "weight": ${finding.weight},
        |      "evidence": [$evidence],
-       |      "fix": {"summary": ${quote(finding.fix.summary)}, "sql": ${quote(finding.fix.sql)}, "caveats": [$caveats]}
+       |      "fix": {"summary": ${quote(finding.fix.summary)}, "sql": ${quote(
+        finding.fix.sql
+      )}, "caveats": [$caveats]}$plan
        |    }$comma""".stripMargin
 
   private def quote(value: String): String =

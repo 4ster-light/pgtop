@@ -123,19 +123,47 @@ Credentials inside the URL are accepted and moved into driver properties.
 
 ## Output formats
 
-| Format   | Flag                    | Use                                               |
-|----------|-------------------------|---------------------------------------------------|
-| Terminal | `-f terminal` (default) | ranked, coloured, one finding at a time           |
-| Markdown | `-f markdown`           | evidence tables and fenced SQL for a ticket or PR |
-| JSON     | `-f json`               | findings and fixes for scripts and CI             |
+| Format   | Flag                    | Use                                                       |
+|----------|-------------------------|-----------------------------------------------------------|
+| Terminal | `-f terminal` (default) | ranked, coloured, one finding at a time                   |
+| Markdown | `-f markdown`           | evidence tables and fenced SQL for a ticket or PR         |
+| JSON     | `-f json`               | findings with attached plans and fixes for scripts and CI |
 
 Colour follows the usual convention: `--color` forces it, `--no-color` disables
 it, and `NO_COLOR` is honoured. Piped output is plain by default.
 
 `--explain` additionally runs `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on the
-most expensive statements and renders a plan summary. Only read-only statements
-are explained, inside a transaction that is rolled back, because `EXPLAIN
-ANALYZE executes the statement.
+most expensive statements and attaches each parsed plan summary to the matching
+`expensive-statement` finding in terminal, Markdown and JSON output. Plans are
+live measurements from a rolled-back transaction, not snapshot evidence. If an
+explained statement has no matching finding, pgtop prints a note on stderr
+instead of a separate section. Only read-only statements are explained, inside a
+transaction that is rolled back, because `EXPLAIN ANALYZE` executes the
+statement.
+
+The JSON report nests an optional `"plan"` object inside each finding that has
+one:
+
+```json
+{
+  "rule": "expensive-statement",
+  "plan": {
+    "source": "live EXPLAIN (ANALYZE), rolled back; not snapshot evidence",
+    "planningMs": 0.4,
+    "executionMs": 812.5,
+    "slowestNodeType": "Seq Scan",
+    "slowestNodeRelation": "orders",
+    "slowestNodeMs": 790.0
+  }
+}
+```
+
+There is no top-level `"plans"` array; findings without a plan omit `"plan"`,
+and `"slowestNodeRelation"` is `null` when the slowest node has no relation.
+Moving plans from the former top-level `"plans"` array into findings is a
+breaking change to the JSON report shape: scripts consuming it should pin or
+check the `"version"` field (the tool version, currently `0.1.0`) before
+upgrading.
 
 ## Snapshots and diffing
 
@@ -209,7 +237,7 @@ collector/   JDBC reads of pg_stat_statements, pg_stat_user_tables, pg_stat_user
 heuristics/  pure rules, a registry, query-shape inference
 explain/     optional EXPLAIN (ANALYZE, FORMAT JSON) runner, parsed with circe
 store/       snapshot files: versioned JSON, circe codecs
-report/      terminal and Markdown rendering
+report/      terminal, Markdown and JSON rendering
 cli/         argument parsing, wiring, exit codes
 itest/       integration test against a throwaway PostgreSQL
 ```
@@ -260,21 +288,21 @@ outputs; `nix run .#check` runs the gate.
 
 ```console
 mill lint.check          # scalafmt --test + scalafix --check
-bash scripts/test       # 119 unit tests: core, collector, heuristics, explain, report, store, cli
-mill itest.test          # 7 integration tests against postgres:17-alpine
+bash scripts/test       # 128 unit tests: core, collector, heuristics, explain, report, store, cli
+mill itest.test          # 8 integration tests against postgres:17-alpine
 nix run .#check          # the same gate through the flake
 ```
 
-| Suite             | Tests | Covers                                                                                |
-|-------------------|-------|---------------------------------------------------------------------------------------|
-| `core.test`       | 21    | severity ordering, ranking, formatting, signatures, prefix coverage, snapshot diffing |
-| `collector.test`  | 8     | connection URLs, credentials, libpq environment                                       |
-| `heuristics.test` | 53    | every rule against fixture snapshots, registry, query shapes                          |
-| `explain.test`    | 3     | plan JSON parsing, exclusive node time                                                |
-| `report.test`     | 17    | terminal and Markdown rendering, limits, severity, diff view                          |
-| `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO                              |
-| `cli.test`        | 9     | argument parsing for run, save and diff                                               |
-| `itest.test`      | 7     | collection, findings, prefix coverage, rendering, EXPLAIN, snapshot files, diff CLI   |
+| Suite             | Tests | Covers                                                                                                 |
+|-------------------|-------|--------------------------------------------------------------------------------------------------------|
+| `core.test`       | 23    | severity ordering, ranking, plan attachment, formatting, signatures, prefix coverage, snapshot diffing |
+| `collector.test`  | 8     | connection URLs, credentials, libpq environment                                                        |
+| `heuristics.test` | 53    | every rule against fixture snapshots, registry, query shapes                                           |
+| `explain.test`    | 3     | plan JSON parsing, exclusive node time                                                                 |
+| `report.test`     | 24    | terminal, Markdown and JSON rendering, attached plans, limits, severity, diff view                     |
+| `store.test`      | 8     | JSON round-trip, envelope checks, refusal paths, file IO                                               |
+| `cli.test`        | 9     | argument parsing for run, save and diff                                                                |
+| `itest.test`      | 8     | collection, findings, prefix coverage, rendering, EXPLAIN, snapshot files, diff CLI                    |
 
 GitHub Actions runs both gates on every push and pull request: `ci.yml` runs the
 seven unit suites and the testcontainers integration test, `lint.yml` runs
@@ -307,9 +335,7 @@ seven unit suites and the testcontainers integration test, `lint.yml` runs
 
 ## Roadmap
 
-1. Fold `--explain` output into the statement findings instead of a separate
-   section.
-2. SARIF export so findings annotate a pull request.
+1. SARIF export so findings annotate a pull request.
 
 ## License
 

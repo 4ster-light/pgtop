@@ -7,7 +7,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 import pgtop.collector.SnapshotCollector
-import pgtop.domain.{Finding, Severity, Snapshot, SnapshotDiff}
+import pgtop.domain.{Finding, PlanSummary, Severity, Snapshot, SnapshotDiff}
 import pgtop.explain.{ExplainOutcome, Explainer}
 import pgtop.heuristics.{DiffRuleRegistry, Engine, RuleRegistry, Thresholds}
 import pgtop.report.{DiffInput, RenderOptions, Report, ReportInput}
@@ -59,20 +59,27 @@ object Main:
             val explainOutcome =
               if args.explain then Explainer.run(args.connection, filtered.statements, args.explainLimit)
               else ExplainOutcome(Vector.empty, Vector.empty)
+            val (findingsWithPlans, unattachedPlans) =
+              PlanSummary.attachAll(analysis.findings, explainOutcome.summaries)
+            val attachmentWarnings = unattachedPlans.map(plan =>
+              s"EXPLAIN plan for ${plan.queryLabel} has no matching statement finding"
+            )
+            val enrichedAnalysis = analysis.copy(findings = findingsWithPlans)
             val options = RenderOptions(
               minSeverity = args.minSeverity,
               limit = args.limit,
               color = colorsEnabled(args.colorMode, args.output.isEmpty, env, out),
               width = terminalWidth(env)
             )
-            val rendered = Report.render(ReportInput(analysis, explainOutcome.summaries, version), args.format, options)
+            val rendered = Report.render(ReportInput(enrichedAnalysis, version), args.format, options)
             write(rendered, args.output, out) match
               case Left(message) =>
                 err.println(s"pgtop: $message")
                 1
               case Right(()) =>
-                (analysis.warnings ++ explainOutcome.warnings).foreach(warning => err.println(s"pgtop: note: $warning"))
-                gate(analysis.findings, args.failOn)
+                (analysis.warnings ++ explainOutcome.warnings ++ attachmentWarnings)
+                  .foreach(warning => err.println(s"pgtop: note: $warning"))
+                gate(enrichedAnalysis.findings, args.failOn)
 
   /** Threshold overrides from a properties file, then from `--threshold` flags. */
   private def loadThresholds(args: Args): Either[String, Thresholds] =
